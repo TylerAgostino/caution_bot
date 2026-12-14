@@ -62,6 +62,7 @@ This module contains:
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import sys
 import threading
@@ -749,7 +750,9 @@ class TestReplaySDKFrameAdvance:
 class TestCode69RestartOrder:
     """End-to-end replay tests for ``RandomTimedCode69Event``."""
 
-    def test_code69_restart_order_simple(self, sample_telemetry_path: Path) -> None:
+    def test_code69_restart_order_simple(
+        self, sample_telemetry_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """
         Full Code 69 cycle on synthetic telemetry.
 
@@ -763,8 +766,39 @@ class TestCode69RestartOrder:
         sdk = ReplaySDK(sample_telemetry_path)
         event = _make_event(sdk)
 
+        # Record every overlay pacing snapshot published during the replay.
+        # ``run()`` clears ``pacing_state`` when the event ends, so capture
+        # it live instead of inspecting the event afterwards.
+        published: list[dict] = []
+        real_publish = event._publish_pacing_state
+
+        def spy_publish(phase, **kwargs):
+            real_publish(phase, **kwargs)
+            if event.pacing_state:
+                published.append({"phase": phase, "state": dict(event.pacing_state)})
+
+        event._publish_pacing_state = spy_publish
+
         runner = ReplayRunner(sdk, event)
-        result = runner.run(timeout=30)
+        with caplog.at_level(logging.DEBUG):
+            result = runner.run(timeout=30)
+
+        # Pacing overlay publishing must actually run on real fixtures and
+        # never fail into the swallowed debug log.
+        assert (
+            "Error publishing pacing state" not in caplog.text
+        ), "pacing overlay publish raised and was swallowed"
+        assert published, "no pacing overlay state was published during the replay"
+        assert any(
+            isinstance(v, dict) and v.get("active")
+            for snap in published
+            for k, v in snap["state"].items()
+            if not k.startswith("_")
+        ), f"no active driver in any pacing snapshot: {[s['phase'] for s in published]}"
+        assert {"forming", "restart"} <= {snap["phase"] for snap in published}, (
+            f"expected pacing snapshots across the forming and restart phases, "
+            f"got: {sorted({snap['phase'] for snap in published})}"
+        )
 
         # Diagnostics on failure
         if not result.completed or result.timed_out:

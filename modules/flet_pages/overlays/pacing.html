@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>Code 69 Pacing</title>
+        <style>
+            /* ── Fonts (same stack as the OBS overlays) ────────────────────── */
+            @font-face {
+                font-family: Saira-Black;
+                src:
+                    url("/static/fonts/Saira-Black.ttf") format("truetype"),
+                    url("https://fonts.gstatic.com/s/saira/v23/memWYa2wxmKQyPMrZX79wwYZQMhsyuShhKMjjbU9uXuA7_PFosg.ttf")
+                        format("truetype");
+            }
+            @font-face {
+                font-family: Saira-Bold;
+                src:
+                    url("/static/fonts/Saira-Bold.ttf") format("truetype"),
+                    url("https://fonts.gstatic.com/s/saira/v23/memWYa2wxmKQyPMrZX79wwYZQMhsyuShhKMjjbU9uXuA773Fosg.ttf")
+                        format("truetype");
+            }
+            @font-face {
+                font-family: Saira-Regular;
+                src:
+                    url("/static/fonts/Saira-Regular.ttf") format("truetype"),
+                    url("https://fonts.gstatic.com/s/saira/v23/memWYa2wxmKQyPMrZX79wwYZQMhsyuShhKMjjbU9uXuA71rCosg.ttf")
+                        format("truetype");
+            }
+
+            :root {
+                --bg: rgba(13, 23, 33, 0.88);
+                --text: #ffffff;
+                --dimmed: #93a3b5;
+                --green: #2ecc71;
+                --red: #ff5a5a;
+                --amber: #ffb02e;
+                --accent: #d4d6b1;
+                --fn-black: Saira-Black, sans-serif;
+                --fn-bold: Saira-Bold, sans-serif;
+                --fn-reg: Saira-Regular, sans-serif;
+            }
+
+            *,
+            *::before,
+            *::after {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
+
+            html,
+            body {
+                width: 100vw;
+                height: 100vh;
+                background: transparent;
+                overflow: hidden;
+                font-family: var(--fn-bold);
+                color: var(--text);
+                user-select: none;
+            }
+
+            .hidden {
+                display: none !important;
+            }
+
+            /* ── Popup banner (incoming / join / green) ─────────────────────── */
+            #popup {
+                position: absolute;
+                top: 6vh;
+                left: 50%;
+                transform: translateX(-50%);
+                background: var(--bg);
+                border: 0.4vmin solid var(--accent);
+                border-radius: 1.2vmin;
+                padding: 1.6vh 3vw;
+                text-align: center;
+                animation: pulse 1s ease-in-out infinite;
+            }
+            #popup .big {
+                font-family: var(--fn-black);
+                font-size: 4.5vmin;
+                letter-spacing: 0.1vmin;
+            }
+            #popup .sub {
+                font-family: var(--fn-reg);
+                font-size: 2vmin;
+                color: var(--dimmed);
+            }
+            #popup.green {
+                animation: none;
+                border-color: var(--green);
+            }
+            #popup.green .big {
+                color: var(--green);
+                font-size: 7vmin;
+            }
+            @keyframes pulse {
+                50% {
+                    opacity: 0.55;
+                }
+            }
+
+            /* ── Main instruction card ──────────────────────────────────────── */
+            #card {
+                position: absolute;
+                bottom: 3vh;
+                left: 50%;
+                transform: translateX(-50%);
+                width: min(92vw, 90vh);
+                background: var(--bg);
+                border-radius: 1.4vmin;
+                border: 0.4vmin solid transparent;
+                padding: 1.6vh 2vw 2vh;
+                text-align: center;
+            }
+            #card.alert {
+                border-color: var(--red);
+            }
+
+            /* header chips: car number, position, lane */
+            #chips {
+                display: flex;
+                justify-content: center;
+                gap: 1.2vw;
+                margin-bottom: 1.2vh;
+            }
+            .chip {
+                font-family: var(--fn-black);
+                font-size: 2.6vmin;
+                padding: 0.6vh 1.2vw;
+                border-radius: 0.7vmin;
+                background: rgba(255, 255, 255, 0.1);
+                white-space: nowrap;
+            }
+            .chip.lane {
+                background: var(--accent);
+                color: #101820;
+            }
+            .chip.car {
+                color: var(--accent);
+            }
+
+            /* the one big instruction */
+            #action {
+                font-family: var(--fn-black);
+                font-size: 7vmin;
+                line-height: 1.1;
+                letter-spacing: 0.15vmin;
+                min-height: 8vmin;
+            }
+            #action.pass {
+                color: var(--green);
+            }
+            #action.let_by,
+            #action.dont_pass {
+                color: var(--red);
+            }
+            #action.wave_around {
+                color: var(--amber);
+            }
+            #action.go {
+                color: var(--green);
+            }
+            #detail {
+                font-family: var(--fn-reg);
+                font-size: 2.2vmin;
+                color: var(--dimmed);
+                min-height: 3vh;
+            }
+
+            /* leader speed module */
+            #speed-row {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 1.5vw;
+                margin-top: 0.8vh;
+            }
+            #speed {
+                font-family: var(--fn-black);
+                font-size: 6vmin;
+                line-height: 1;
+            }
+            #speed .unit {
+                font-size: 2.2vmin;
+                color: var(--dimmed);
+            }
+            #speed.over {
+                color: var(--red);
+            }
+            #limit {
+                font-family: var(--fn-bold);
+                font-size: 2.6vmin;
+                padding: 0.6vh 1vw;
+                border: 0.3vmin solid var(--dimmed);
+                border-radius: 0.7vmin;
+                color: var(--dimmed);
+            }
+            #speed-msg {
+                font-family: var(--fn-black);
+                font-size: 3.2vmin;
+                color: var(--red);
+                min-width: 14vw;
+                text-align: left;
+            }
+
+            /* restart zone bar */
+            #zone {
+                margin-top: 1.4vh;
+            }
+            #zone-bar {
+                position: relative;
+                height: 2.6vh;
+                border-radius: 1.3vh;
+                background: rgba(255, 255, 255, 0.12);
+                overflow: hidden;
+            }
+            #zone-progress {
+                position: absolute;
+                inset: 0 auto 0 0;
+                width: 0%;
+                background: linear-gradient(90deg, #35506b, var(--accent));
+                transition: width 0.25s linear;
+            }
+            #zone-flag {
+                position: absolute;
+                right: 0;
+                top: 0;
+                bottom: 0;
+                width: 1.2vw;
+                background: var(--green);
+            }
+            #zone-text {
+                font-family: var(--fn-bold);
+                font-size: 2.6vmin;
+                margin-top: 0.8vh;
+                color: var(--dimmed);
+            }
+            #zone.in-zone #zone-bar {
+                outline: 0.5vmin solid var(--green);
+            }
+            #zone.in-zone #zone-text {
+                color: var(--green);
+                font-family: var(--fn-black);
+            }
+        </style>
+    </head>
+    <body>
+        <div id="popup" class="hidden">
+            <div class="big" id="popup-text"></div>
+            <div class="sub" id="popup-sub"></div>
+        </div>
+
+        <div id="card" class="hidden">
+            <div id="chips">
+                <span class="chip car" id="chip-car"></span>
+                <span class="chip" id="chip-pos"></span>
+                <span class="chip lane" id="chip-lane"></span>
+            </div>
+            <div id="action"></div>
+            <div id="detail"></div>
+            <div id="speed-row" class="hidden">
+                <div id="speed"><span id="speed-val">--</span> <span class="unit">km/h</span></div>
+                <div id="limit"></div>
+                <div id="speed-msg"></div>
+            </div>
+            <div id="zone" class="hidden">
+                <div id="zone-bar">
+                    <div id="zone-progress"></div>
+                    <div id="zone-flag"></div>
+                </div>
+                <div id="zone-text"></div>
+            </div>
+        </div>
+
+        <script>
+            (function () {
+                const params = new URLSearchParams(location.search);
+                const driverId = (params.get("id") || "").trim().replace(/^#/, "");
+
+                const popup = document.getElementById("popup");
+                const popupText = document.getElementById("popup-text");
+                const popupSub = document.getElementById("popup-sub");
+                const card = document.getElementById("card");
+                const chipCar = document.getElementById("chip-car");
+                const chipPos = document.getElementById("chip-pos");
+                const chipLane = document.getElementById("chip-lane");
+                const actionEl = document.getElementById("action");
+                const detailEl = document.getElementById("detail");
+                const speedRow = document.getElementById("speed-row");
+                const speedEl = document.getElementById("speed");
+                const speedVal = document.getElementById("speed-val");
+                const limitEl = document.getElementById("limit");
+                const speedMsg = document.getElementById("speed-msg");
+                const zoneEl = document.getElementById("zone");
+                const zoneProgress = document.getElementById("zone-progress");
+                const zoneText = document.getElementById("zone-text");
+
+                // Kinds that deserve a popup instead of the full card.
+                const POPUP_KINDS = { race_lap: 1, join: 1 };
+                // Kinds shown on the card that need a follow-up / caution sub-line.
+                const ACTION_KINDS = {
+                    wave_around: 1,
+                    let_by: 1,
+                    pass: 1,
+                    dont_pass: 1,
+                    pace: 1,
+                    zone: 1,
+                    go: 1,
+                    hold: 1,
+                    follow: 1,
+                };
+
+                let greenFlashUntil = 0;
+                let lastMsgAt = 0;
+
+                function hideAll() {
+                    popup.classList.add("hidden");
+                    card.classList.add("hidden");
+                }
+
+                function showPopup(text, sub, green) {
+                    popupText.textContent = text;
+                    popupSub.textContent = sub || "";
+                    popup.classList.toggle("green", !!green);
+                    popup.classList.remove("hidden");
+                    card.classList.add("hidden");
+                }
+
+                function render(s) {
+                    const now = Date.now();
+
+                    if (!s || s.active !== true) {
+                        if (now < greenFlashUntil) return; // hold the green flash
+                        hideAll();
+                        return;
+                    }
+
+                    const action = s.action || {};
+                    const kind = action.kind || "hold";
+
+                    if (kind === "green") {
+                        greenFlashUntil = now + 4000;
+                        showPopup("GREEN FLAG", "", true);
+                        return;
+                    }
+
+                    if (POPUP_KINDS[kind]) {
+                        if (now < greenFlashUntil) return;
+                        showPopup(action.text, action.detail || "");
+                        return;
+                    }
+
+                    // Full instruction card.
+                    popup.classList.add("hidden");
+                    greenFlashUntil = 0;
+
+                    chipCar.textContent = "#" + s.car_number;
+                    chipPos.textContent =
+                        s.position && s.order_size
+                            ? "P" + s.position + " / " + s.order_size
+                            : "";
+                    chipPos.classList.toggle("hidden", !s.position);
+                    if (s.lane && s.lane.count > 1) {
+                        chipLane.textContent = s.lane.name + " LANE";
+                        chipLane.classList.remove("hidden");
+                    } else {
+                        chipLane.classList.add("hidden");
+                    }
+
+                    actionEl.textContent = action.text || "HOLD POSITION";
+                    actionEl.className = ACTION_KINDS[kind] ? kind : "hold";
+                    let detail = action.detail || "";
+                    if (!detail && kind === "follow" && s.follow) {
+                        detail = "";
+                    }
+                    detailEl.textContent = detail;
+
+                    card.classList.toggle("alert", kind === "let_by" || kind === "dont_pass");
+
+                    // Leader speed module.
+                    if (s.speed) {
+                        speedRow.classList.remove("hidden");
+                        speedVal.textContent =
+                            s.speed.current_kph != null ? s.speed.current_kph : "--";
+                        speedEl.classList.toggle("over", !!s.speed.over);
+                        limitEl.textContent =
+                            "PACE " +
+                            (s.speed.limit_kph || "--") +
+                            " km/h (" +
+                            (s.speed.limit_mph || "--") +
+                            " mph)";
+                        speedMsg.textContent = s.speed.over ? "SLOW DOWN" : "";
+                    } else {
+                        speedRow.classList.add("hidden");
+                    }
+
+                    // Restart-zone module (overall leader only).
+                    if (s.zone) {
+                        zoneEl.classList.remove("hidden");
+                        zoneEl.classList.toggle("in-zone", !!s.zone.in_zone);
+                        zoneProgress.style.width = (s.zone.progress * 100).toFixed(1) + "%";
+                        zoneText.textContent = s.zone.in_zone
+                            ? "IN RESTART ZONE"
+                            : "RESTART ZONE IN " + s.zone.meters + " M";
+                    } else {
+                        zoneEl.classList.add("hidden");
+                        zoneEl.classList.remove("in-zone");
+                    }
+
+                    card.classList.remove("hidden");
+                }
+
+                function connect() {
+                    const src = new EventSource("/sse/pacing?id=" + encodeURIComponent(driverId));
+                    src.onmessage = function (e) {
+                        lastMsgAt = Date.now();
+                        let state;
+                        try {
+                            state = JSON.parse(e.data);
+                        } catch (err) {
+                            return;
+                        }
+                        render(state);
+                    };
+                    src.onerror = function () {
+                        // EventSource retries automatically; blank the overlay
+                        // while reconnecting so stale instructions never linger.
+                        hideAll();
+                    };
+                }
+
+                // Safety net: if the server stops feeding us, clear the overlay.
+                setInterval(function () {
+                    if (lastMsgAt && Date.now() - lastMsgAt > 10000 && !card.classList.contains("hidden")) {
+                        hideAll();
+                    }
+                }, 2000);
+
+                if (!driverId) {
+                    showPopup("CODE 69 PACING", "Add ?id=<car number or iRacing ID> to the URL");
+                } else {
+                    connect();
+                }
+            })();
+        </script>
+    </body>
+</html>

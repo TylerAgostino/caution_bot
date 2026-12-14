@@ -10,6 +10,7 @@ import pandas as pd
 
 from modules import SubprocessManager, events, subprocess_manager
 from modules.events import BaseEvent, F1QualifyingEvent, AussiePursuitMonitorEvent, AussiePursuitEvent
+from modules.events.overlay_consumer_event import get_lan_ip
 from modules.aussie_pursuit_calculator import calculate_hold_times
 from modules.logging_context import get_logger
 
@@ -2567,11 +2568,15 @@ class RaceControlApp:
 
         def update_config(key, value):
             self.overlay_consumer_config[key] = value
-            # Live-update the URL hint
-            url_text.value = (
-                f"http://localhost:{self.overlay_consumer_config.get('port', '8765')}/"
+            # Live-update the URL hints
+            port = self.overlay_consumer_config.get("port", "8765")
+            url_text.value = f"http://localhost:{port}/"
+            host = get_lan_ip() or "<race-control-host>"
+            pacing_url_text.value = (
+                f"http://{host}:{port}/pacing?id=<car number or iRacing ID>"
             )
             url_text.update()
+            pacing_url_text.update()
 
         def toggle_enabled(e):
             self.overlay_consumer_enabled = e.control.value
@@ -2601,6 +2606,14 @@ class RaceControlApp:
             selectable=True,
         )
 
+        pacing_host = get_lan_ip() or "<race-control-host>"
+        pacing_url_text = ft.Text(
+            f"http://{pacing_host}:{config.get('port', '8765')}/pacing?id=<car number or iRacing ID>",
+            size=11,
+            color=ft.Colors.BLUE,
+            selectable=True,
+        )
+
         return ft.Column(
             [
                 ft.Text(
@@ -2621,6 +2634,18 @@ class RaceControlApp:
                     [
                         ft.Icon(ft.Icons.LINK, size=14, color=ft.Colors.BLUE),
                         url_text,
+                    ],
+                    spacing=4,
+                ),
+                ft.Text(
+                    "Driver Code 69 pacing overlay (share with drivers):",
+                    size=11,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                ),
+                ft.Row(
+                    [
+                        ft.Icon(ft.Icons.SPEED, size=14, color=ft.Colors.BLUE),
+                        pacing_url_text,
                     ],
                     spacing=4,
                 ),
@@ -2984,6 +3009,15 @@ class RaceControlApp:
                 ),
                 None,
             )
+
+            # Feed the live code 69 pacing state to the driver-facing overlay
+            # (/pacing?id=<car number or iRacing ID>).
+            if self.overlay_event is not None:
+                self.overlay_event.code69_events = [
+                    e
+                    for e in event_instances
+                    if isinstance(e, events.RandomTimedCode69Event)
+                ]
 
             # Create and start subprocess manager
             event_run_methods = [event.run for event in event_instances]

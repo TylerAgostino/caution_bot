@@ -1,6 +1,9 @@
 import threading
+import time
 
 from modules.events import RandomTimedEvent
+from modules.pacing_state import build_pacing_state
+
 
 
 class RestartOrderManager:
@@ -337,6 +340,59 @@ class RandomTimedCode69Event(RandomTimedEvent):
         self.pacing_speed_km = lambda: (
             self.wet_speed_km if self.sdk["WeatherDeclaredWet"] else self.max_speed_km
         )
+        # Per-driver overlay snapshot, replaced atomically on every loop tick.
+        # Read by OverlayConsumerEvent from its own thread.
+        self.pacing_state: dict | None = None
+        self._pacing_speed_sample = {"car_idx": -1, "t": 0.0, "pct": 0.0, "kph": 0.0}
+        self._pacing_zone_start: float | None = None
+
+    def run(self, *args, **kwargs):
+        """Run the event, guaranteeing the overlay sees it go inactive."""
+        try:
+            super().run(*args, **kwargs)
+        finally:
+            self.pacing_state = None
+
+    def _publish_pacing_state(self, phase, **kwargs):
+        """Snapshot per-driver pacing instructions for the overlay server."""
+        try:
+            self.pacing_state = build_pacing_state(
+                phase,
+                self.sdk,
+                tick=int(self.sdk["SessionTick"]),
+                **kwargs,
+            )
+        except Exception as exc:  # overlay state must never kill the event
+            self.logger.debug(f"Error publishing pacing state: {exc}")
+
+    def _pacing_leader_kph(self, car_idx):
+        """Smoothed leader speed read for the overlay, one publish tick apart."""
+        sdk = self.sdk
+        pct = sdk["CarIdxLapDistPct"][car_idx]
+        t = sdk["SessionTime"]
+        sample = self._pacing_speed_sample
+        if pct is None or pct < 0 or t is None:
+            return sample["kph"]
+        if sample["car_idx"] != car_idx:
+            sample = {"car_idx": car_idx, "t": t, "pct": pct, "kph": 0.0}
+            self._pacing_speed_sample = sample
+            return 0.0
+        dt = t - sample["t"]
+        if dt <= 0:
+            return sample["kph"]
+        km_per_lap = 0.0
+        try:
+            km_per_lap = float(str(sdk["WeekendInfo"]["TrackLength"]).replace(" km", ""))
+        except (KeyError, TypeError, ValueError):
+            pass
+        distance_in_lap = (1 + pct - sample["pct"]) % 1
+        instantaneous = distance_in_lap / dt * km_per_lap * 3600
+        if instantaneous > 500:  # telemetry jump / reset: keep the previous reading
+            instantaneous = sample["kph"]
+        sample["kph"] += 0.3 * (instantaneous - sample["kph"])
+        sample["t"] = t
+        sample["pct"] = pct
+        return sample["kph"]
 
     def send_reminders(self, order_generator):
         """
@@ -392,6 +448,11 @@ class RandomTimedCode69Event(RandomTimedEvent):
             )
             lead_lap += 1
         this_step = last_step
+        last_incoming_publish = 0.0
+        # carIdx -> monotonic deadline for the "one more lap" overlay popup.
+        # Pop up only around the line crossing (the same event that triggers
+        # the chat message), not for the whole notification phase.
+        race_lap_popups: dict[int, float] = {}
         msg = f"{'Quickie' if self.quickie else 'Code'} 69 will begin at the end of lap {lead_lap + 1}"
         self._chat(msg, race_control=True)
         broadcast_msg = {
@@ -404,6 +465,18 @@ class RandomTimedCode69Event(RandomTimedEvent):
             self.sdk.freeze_var_buffer_latest()
             last_step = this_step
             this_step = self.get_current_running_order()
+            now = time.monotonic()
+            if now - last_incoming_publish > 0.5:
+                last_incoming_publish = now
+                self._publish_pacing_state(
+                    "incoming",
+                    running_order=this_step,
+                    race_lap_idxs={
+                        idx
+                        for idx, until in race_lap_popups.items()
+                        if now < until
+                    },
+                )
             if any([car["LapCompleted"] > lead_lap for car in this_step]):
                 break
             for car in this_step:
@@ -417,6 +490,7 @@ class RandomTimedCode69Event(RandomTimedEvent):
                     self._chat(
                         f"/{car['CarNumber']} YOU ARE STILL RACING FOR AN ADDITIONAL LAP"
                     )
+                    race_lap_popups[car["CarIdx"]] = time.monotonic() + 10.0
             if send_message_indicator.__next__():
                 self._chat(msg, race_control=True)
 
@@ -700,6 +774,18 @@ class RandomTimedCode69Event(RandomTimedEvent):
                     self._chat(
                         f"/{leader['CarNumber']} Slow down to {self.pacing_speed_km()} kph / {int(self.pacing_speed_km() * 0.621371)} mph."
                     )
+            state_leader = restart_order_generator.leader()
+            self._publish_pacing_state(
+                "forming",
+                order=restart_order_generator,
+                running_order=this_step,
+                leader_kph=(
+                    self._pacing_leader_kph(state_leader["CarIdx"])
+                    if state_leader
+                    else None
+                ),
+                speed_limit_kph=self.pacing_speed_km(),
+            )
             self.sleep(0.1)
 
             if (
@@ -808,11 +894,20 @@ class RandomTimedCode69Event(RandomTimedEvent):
                 lane_order_generators.append(lane_order_generator)
                 self.logger.debug(f"Lane {lanes_raw.index(lane_cars)}: {lane_cars}")
             self.can_separate_lanes = False
+            zone_leader = restart_order_generator.leader()
+            self._pacing_zone_start = (
+                zone_leader["ActualPosition"] if zone_leader else None
+            )
 
         else:
             number_of_lanes = 1
             lane_order_generators = [restart_order_generator]
         self.wave_arounds_active = False  # no wave arounds during lane formation
+        start_zone = (
+            self.quickie_auto_restart_get_ready_position
+            if self.quickie
+            else self.auto_restart_get_ready_position
+        )
         less_frequent_messages = self.intermittent_boolean_generator(
             self.reminder_frequency * 2
         )
@@ -833,11 +928,6 @@ class RandomTimedCode69Event(RandomTimedEvent):
                         lane_order_generators[i].add_car_to_order(car["CarIdx"])
 
 
-            start_zone = (
-                self.quickie_auto_restart_get_ready_position
-                if self.quickie
-                else self.auto_restart_get_ready_position
-            )
             if lane_order_generators[0].leader()["ActualPosition"] >= start_zone:
                 self.restart_ready.set()
 
@@ -886,6 +976,22 @@ class RandomTimedCode69Event(RandomTimedEvent):
                         self._chat(
                             f"/{car['CarNumber']} Line up {number_of_lanes} wide in the {str(lane_names[i]).upper()} lane."
                         )
+            state_leader = lane_order_generators[0].leader()
+            self._publish_pacing_state(
+                "lanes",
+                lane_orders=lane_order_generators,
+                lane_names=lane_names if self.extra_lanes else None,
+                running_order=this_step,
+                field_order=restart_order_generator,
+                leader_kph=(
+                    self._pacing_leader_kph(state_leader["CarIdx"])
+                    if state_leader
+                    else None
+                ),
+                speed_limit_kph=self.pacing_speed_km(),
+                start_zone=start_zone,
+                zone_start=self._pacing_zone_start,
+            )
             self.sdk.unfreeze_var_buffer_latest()
             self.sdk.freeze_var_buffer_latest()
 
@@ -905,6 +1011,21 @@ class RandomTimedCode69Event(RandomTimedEvent):
         while True:
             self._chat(f"/{leader['CarNumber']} you control the field, go when ready")
             speed_km_per_hour = leader_speed_generator.__next__()
+            zone_leader = lane_order_generators[0].leader()
+            self._publish_pacing_state(
+                "restart",
+                lane_orders=lane_order_generators,
+                lane_names=lane_names if self.extra_lanes else None,
+                field_order=restart_order_generator,
+                leader_kph=(
+                    self._pacing_leader_kph(zone_leader["CarIdx"])
+                    if zone_leader
+                    else speed_km_per_hour
+                ),
+                speed_limit_kph=self.pacing_speed_km(),
+                start_zone=start_zone,
+                zone_start=self._pacing_zone_start,
+            )
             if speed_km_per_hour > restart_speed:
                 break
             self.sleep(0.5)
@@ -926,6 +1047,12 @@ class RandomTimedCode69Event(RandomTimedEvent):
         self._chat("Green Flag!", race_control=True)
         self.audio_queue.put("green")
         self._chat("Green Flag!", race_control=True)
+        self._publish_pacing_state(
+            "green",
+            lane_orders=lane_order_generators,
+            lane_names=lane_names if self.extra_lanes else None,
+            field_order=restart_order_generator,
+        )
         violation_message = "RESTART VIOLATION will be investigated"
         if immediate_throw:
             self._chat(
@@ -948,6 +1075,8 @@ class RandomTimedCode69Event(RandomTimedEvent):
                     f"/{car['CarNumber']} {violation_message} - Passed the {', '.join(car['IncorrectOvertakes'])} car{'s' if len(car['IncorrectOvertakes']) > 1 else ''}."
                 )
 
+        self.cancel_event.wait(2.5)  # let the overlay show the green flash
+        self.pacing_state = None
         self.sdk.unfreeze_var_buffer_latest()
         self.busy_event.clear()
 

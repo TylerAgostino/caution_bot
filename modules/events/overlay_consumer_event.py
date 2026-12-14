@@ -6,9 +6,12 @@ Serves browser-based OBS overlays over a local HTTP server.
 Endpoints
 ---------
 GET /                    – Consolidated qualifying overlay (timing tower + standings board).
+GET /pacing?id=<id>      – Driver-facing Code 69 pacing overlay. <id> is the driver's
+                           car number or iRacing UserID.
 GET /static/fonts/<name> – Font files served from the flet_pages/fonts/ directory.
 GET /sse/rc              – Server-Sent Events stream for race-control messages.
 GET /sse/f1              – Server-Sent Events stream for F1 timing state.
+GET /sse/pacing?id=<id>  – Server-Sent Events stream of one driver's pacing state.
 
 Usage
 -----
@@ -42,10 +45,12 @@ consumer per deployment or extend SubprocessManager with fan-out if needed.
 import json
 import queue
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import isnan
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlparse
 
 from modules.events import BaseEvent
 
@@ -58,6 +63,23 @@ if TYPE_CHECKING:
 
 _THIS_DIR = Path(__file__).parent
 _OVERLAY_HTML = _THIS_DIR.parent / "flet_pages" / "overlays" / "overlay.html"
+_PACING_HTML = _THIS_DIR.parent / "flet_pages" / "overlays" / "pacing.html"
+
+
+def get_lan_ip() -> str | None:
+    """Best-effort LAN address of this machine (UDP connect sends no packets)."""
+    import socket
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("8.8.8.8", 80))
+        return sock.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
 _FONTS_DIR = _OVERLAY_HTML.parent.parent / "fonts"
 
 
@@ -116,7 +138,15 @@ class OverlayConsumerEvent(BaseEvent):
         # Per-overlay SSE client queues: list of queue.Queue, one per connected tab.
         self._rc_clients: list[queue.Queue] = []
         self._f1_clients: list[queue.Queue] = []
+        # Driver pacing overlay tabs: list of (driver_key, queue.Queue) tuples.
+        self._pacing_clients: list[tuple[str, queue.Queue]] = []
         self._clients_lock = threading.Lock()
+
+        # Running code 69 events; each exposes a per-driver `pacing_state`
+        # snapshot dict that is polled and fanned out to the pacing tabs.
+        self.code69_events: list = []
+        # id(event) -> (snapshot tick, monotonic time of last change)
+        self._pacing_snap_meta: dict[int, tuple[int | None, float]] = {}
 
         # Set this to a running F1QualifyingEvent to enable the timing-tower overlay.
         self.f1_event: F1QualifyingEvent | None = None
@@ -154,6 +184,14 @@ class OverlayConsumerEvent(BaseEvent):
         )
         server_thread.start()
         self.logger.info("Overlay server listening on http://localhost:%d/", self.port)
+        lan_ip = get_lan_ip()
+        if lan_ip:
+            self.logger.info(
+                "Driver pacing overlay from other PCs: "
+                "http://%s:%d/pacing?id=<car number or iRacing ID>",
+                lan_ip,
+                self.port,
+            )
 
         # ---- Main loop: drain queues and push state to SSE clients ---- #
         last_f1_state: dict | None = None
@@ -179,6 +217,9 @@ class OverlayConsumerEvent(BaseEvent):
                             self.push_f1_state(state)
                             last_f1_state = state
 
+                    # Driver pacing overlays
+                    self._push_pacing_states()
+
                 except Exception as exc:
                     # Never let a single bad frame kill the HTTP server.
                     self.logger.warning(
@@ -186,7 +227,7 @@ class OverlayConsumerEvent(BaseEvent):
                     )
 
                 try:
-                    self.sleep(0.5)
+                    self.sleep(0.2)
                 except KeyboardInterrupt:
                     break
         finally:
@@ -195,6 +236,46 @@ class OverlayConsumerEvent(BaseEvent):
             self._server.shutdown()
             self._server.server_close()
             self.logger.info("Overlay server stopped.")
+
+    # ---------------------------------------------------------------------- #
+    # Driver pacing state
+    # ---------------------------------------------------------------------- #
+
+    def _collect_pacing_states(self) -> dict:
+        """Merge per-driver snapshots from all running code 69 events.
+
+        Snapshots whose tick has not advanced for a few seconds are dropped:
+        a wedged/cancelled event must not keep the overlay lit forever.
+        """
+        merged: dict = {}
+        now = time.monotonic()
+        for ev in self.code69_events:
+            snapshot = getattr(ev, "pacing_state", None)
+            if not snapshot:
+                self._pacing_snap_meta.pop(id(ev), None)
+                continue
+            tick = snapshot.get("_tick")
+            tracked = self._pacing_snap_meta.get(id(ev))
+            if tracked and tracked[0] != tick:
+                tracked = None
+            if tracked is None:
+                self._pacing_snap_meta[id(ev)] = (tick, now)
+            elif now - tracked[1] > 3.0:
+                continue
+            merged.update({k: v for k, v in snapshot.items() if k != "_tick"})
+        return merged
+
+    def _push_pacing_states(self) -> None:
+        """Send each connected pacing tab only its own driver's state."""
+        with self._clients_lock:
+            clients = list(self._pacing_clients)
+        if not clients:
+            return
+        snapshot = self._collect_pacing_states()
+        idle = json.dumps({"active": False})
+        for key, client_q in clients:
+            state = snapshot.get(key)
+            client_q.put(json.dumps(state) if state else idle)
 
     # ---------------------------------------------------------------------- #
     # F1 state serialiser
@@ -390,6 +471,12 @@ class OverlayConsumerEvent(BaseEvent):
                     self._handle_sse(event._rc_clients)
                 elif path == "/sse/f1":
                     self._handle_sse(event._f1_clients)
+                elif path == "/pacing":
+                    self._serve_html(_PACING_HTML)
+                elif path == "/sse/pacing":
+                    qs = parse_qs(urlparse(self.path).query)
+                    driver_key = (qs.get("id", [""])[0] or "").strip().lstrip("#")
+                    self._handle_pacing_sse(driver_key)
                 elif path.startswith("/static/fonts/"):
                     font_name = path[len("/static/fonts/") :]
                     self._serve_file(_FONTS_DIR / font_name, "font/truetype")
@@ -459,6 +546,42 @@ class OverlayConsumerEvent(BaseEvent):
                     with event._clients_lock:
                         if client_q in client_list:
                             client_list.remove(client_q)
+
+            def _handle_pacing_sse(self, driver_key: str):
+                """Stream one driver's pacing instructions to their tab."""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+
+                client_q: queue.Queue = queue.Queue()
+                entry = (driver_key, client_q)
+                with event._clients_lock:
+                    event._pacing_clients.append(entry)
+
+                # Immediately tell the tab whether pacing is active for it.
+                state = event._collect_pacing_states().get(driver_key)
+                try:
+                    self.wfile.write(
+                        f"data: {json.dumps(state) if state else json.dumps({'active': False})}\n\n".encode()
+                    )
+                    self.wfile.flush()
+                    while True:
+                        try:
+                            data = client_q.get(timeout=15)
+                            self.wfile.write(f"data: {data}\n\n".encode())
+                            self.wfile.flush()
+                        except queue.Empty:
+                            self.wfile.write(b": ping\n\n")
+                            self.wfile.flush()
+                except Exception:
+                    pass
+                finally:
+                    with event._clients_lock:
+                        if entry in event._pacing_clients:
+                            event._pacing_clients.remove(entry)
 
             # ---------------------------------------------------------------- #
             # Static files
