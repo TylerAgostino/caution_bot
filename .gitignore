@@ -1,6 +1,7 @@
 /logs/
 /dist/
 /build/
+/modules/_build_version.py
 /.idea/
 *.iml
 *.spec

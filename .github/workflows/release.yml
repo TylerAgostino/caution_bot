@@ -68,6 +68,15 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Bake version
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "BUILD_VERSION = \"${VERSION#v}\"" > modules/_build_version.py
+          cat modules/_build_version.py
+
       - name: Resolve discord bin path
         id: discord
         run: |

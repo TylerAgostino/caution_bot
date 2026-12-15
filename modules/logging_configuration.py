@@ -3,6 +3,14 @@ from logging.config import dictConfig
 import os
 import re
 
+from modules.version import get_version
+
+# RotatingFileHandler only rotates when maxBytes is set: without it the debug
+# log grew to 476 MB with seven useless 1 KB backups sitting next to it.
+BACKUP_COUNT = 7
+MAX_BYTES = 10 * 1024 * 1024
+DEBUG_MAX_BYTES = 50 * 1024 * 1024
+
 
 class CustomFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
@@ -45,23 +53,25 @@ def init_logging(level="INFO"):
                     "filename": LOGFILE,
                     "formatter": "minimal",
                     "level": level,
-                    # 'when': 'D',
-                    "backupCount": 7,
+                    "maxBytes": MAX_BYTES,
+                    "backupCount": BACKUP_COUNT,
+                    "encoding": "utf-8",
                 },
                 "debug": {
                     "class": "logging.handlers.RotatingFileHandler",
                     "filename": DEBUG_LOGFILE,
                     "formatter": "default",
                     "level": "DEBUG",
-                    # 'when': 'D',
-                    "backupCount": 7,
+                    "maxBytes": DEBUG_MAX_BYTES,
+                    "backupCount": BACKUP_COUNT,
+                    "encoding": "utf-8",
                 },
             },
             "loggers": {"": {"handlers": ["file", "debug"], "level": "DEBUG"}},
         }
     )
     logger = logging.getLogger()
-    logging.LoggerAdapter(logger, {"event": "init"}).debug(
-        f"Logging to {LOGFILE} and {DEBUG_LOGFILE}"
-    )
+    init = logging.LoggerAdapter(logger, {"event": "init"})
+    init.info(f"BetterCautionBot version {get_version()}")
+    init.debug(f"Logging to {LOGFILE} and {DEBUG_LOGFILE}")
     return logger, LOGFILE
