@@ -33,14 +33,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Resolve lowercase image name
+      - name: Resolve image and tags
         id: image
         shell: bash
         run: |
           set -euo pipefail
           image="ghcr.io/$(echo "${GITHUB_REPOSITORY_OWNER}/caution-bot-broker" | tr '[:upper:]' '[:lower:]')"
-          echo "name=${image}" >> "$GITHUB_OUTPUT"
-          echo "Publishing ${image}:latest and ${image}:${GITHUB_SHA}"
+          # Only main may move latest. Feature builds get branch and SHA tags.
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            primary_tag="latest"
+          else
+            primary_tag="$(echo "${GITHUB_REF#refs/heads/}" | tr '/' '-' | tr '[:upper:]' '[:lower:]')"
+          fi
+          {
+            echo "tags<<EOF"
+            echo "${image}:${primary_tag}"
+            echo "${image}:${GITHUB_SHA}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "Publishing ${image}:${primary_tag} and ${image}:${GITHUB_SHA}"
 
       - name: Build and push broker image
         uses: docker/build-push-action@v6
@@ -48,8 +59,6 @@ jobs:
           context: .
           file: overlay-proxy/broker/Dockerfile
           push: true
-          tags: |
-            ${{ steps.image.outputs.name }}:latest
-            ${{ steps.image.outputs.name }}:${{ github.sha }}
+          tags: ${{ steps.image.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
