@@ -55,9 +55,22 @@ const PACING_HTML_CANDIDATES = [
 // ---- state ---------------------------------------------------------------- //
 
 let demoStates = [];
+// A valid active payload used when a demo viewer's ID is not in the canned
+// scenario. This keeps arbitrary real car/UserID URLs visible while offline.
+let demoFallback = null;
 function loadDemo() {
+    demoFallback = null;
     try {
         demoStates = JSON.parse(fs.readFileSync(DEMO_FILE, 'utf8'));
+        for (const snap of demoStates) {
+            const entry = Object.entries(snap).find(([key, payload]) =>
+                !key.startsWith('_') && payload && payload.active
+            );
+            if (entry) {
+                demoFallback = entry[1];
+                break;
+            }
+        }
         console.log(`demo: ${demoStates.length} frames loaded`);
     } catch (err) {
         demoStates = [];
@@ -86,7 +99,11 @@ function currentSnapshot() {
 
 function payloadFor(key) {
     const snap = currentSnapshot();
-    return (key && snap[key]) || { active: false };
+    if (key && snap[key]) return snap[key];
+    // Demo is for showing instructions while the bot is offline, so unknown
+    // IDs still get a canned active view. Live mode stays blank for them.
+    if (!isLive() && demoFallback) return demoFallback;
+    return { active: false };
 }
 
 function broadcast() {
