@@ -51,20 +51,20 @@ services:
         max-size: '10m'
         max-file: '3'
 
-  # Automatic HTTPS in front of the broker (edit Caddyfile, set domain).
-  caddy:
-    image: caddy:2
-    container_name: overlay-tls
-    restart: unless-stopped
-    ports:
-      - '80:80'
-      - '443:443'
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    networks:
-      - overlay-network
+# # Automatic HTTPS in front of the broker (edit Caddyfile, set domain).
+# caddy:
+#   image: caddy:2
+#   container_name: overlay-tls
+#   restart: unless-stopped
+#   ports:
+#     - '80:80'
+#     - '443:443'
+#   volumes:
+#     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+#     - caddy_data:/data
+#     - caddy_config:/config
+#   networks:
+#     - overlay-network
 
 networks:
   overlay-network:
