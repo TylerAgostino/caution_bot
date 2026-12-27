@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - main
+      # Publish a test image from this branch before it is merged.
+      - feature/code69-pacing-overlay
     paths:
       - 'overlay-proxy/broker/**'
       - 'modules/flet_pages/overlays/pacing.html'
