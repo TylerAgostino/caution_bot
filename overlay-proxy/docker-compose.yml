@@ -35,7 +35,7 @@ services:
   # Portainer only needs to pull it, not build it. Pinned to a commit SHA
   # for immutable deploys; main alone publishes the latest tag.
   broker:
-    image: ghcr.io/tyleragostino/caution-bot-broker:59b45165688aa2be53a3fd73f40105a9411e32eb
+    image: ghcr.io/tyleragostino/caution-bot-broker:b45069b0e471114c02b4b3b3370b3afe4eb16230
     container_name: pacing-broker
     restart: unless-stopped
     environment:
