@@ -34,6 +34,7 @@ Press Ctrl+C to stop.
 from __future__ import annotations
 
 import argparse
+import json
 import queue
 import sys
 import threading
@@ -242,7 +243,25 @@ def main() -> None:
     parser.add_argument(
         "--no-browser", action="store_true", help="don't open a browser tab"
     )
+    parser.add_argument(
+        "--dump-demo",
+        metavar="PATH",
+        help="write the scenario as broker demo_states.json frames and exit",
+    )
     args = parser.parse_args()
+
+    if args.dump_demo:
+        states = []
+        tick = 0
+        for step in build_scenario():
+            if step is None:
+                continue
+            for _ in range(10):  # ~5 s per state at the broker's 500 ms cadence
+                tick += 1
+                states.append({**step, "_tick": tick})
+        Path(args.dump_demo).write_text(json.dumps(states), encoding="utf-8")
+        print(f"wrote {len(states)} demo frames to {args.dump_demo}")
+        return
 
     logger, _ = init_logging()
     set_logger(logger, None)

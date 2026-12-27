@@ -46,6 +46,7 @@ import json
 import queue
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import isnan
 from pathlib import Path
@@ -127,6 +128,8 @@ class OverlayConsumerEvent(BaseEvent):
         port: int = 8765,
         width: int = 1920,
         height: int = 1080,
+        broker_url: str = "",
+        broker_token: str = "",
         *args,
         **kwargs,
     ):
@@ -134,6 +137,11 @@ class OverlayConsumerEvent(BaseEvent):
         self.port = int(port)
         self.width = int(width)
         self.height = int(height)
+        # Public pacing broker (overlay-proxy/broker).  When set, the merged
+        # pacing snapshot is POSTed there so drivers can load the overlay
+        # from an always-on origin instead of this machine.
+        self.broker_url = str(broker_url or "").strip()
+        self.broker_token = str(broker_token or "").strip()
 
         # Per-overlay SSE client queues: list of queue.Queue, one per connected tab.
         self._rc_clients: list[queue.Queue] = []
@@ -192,6 +200,12 @@ class OverlayConsumerEvent(BaseEvent):
                 lan_ip,
                 self.port,
             )
+
+        if self.broker_url:
+            threading.Thread(
+                target=self._broker_push_loop, daemon=True, name="broker-push"
+            ).start()
+            self.logger.info("Pushing pacing state to broker: %s", self.broker_url)
 
         # ---- Main loop: drain queues and push state to SSE clients ---- #
         last_f1_state: dict | None = None
@@ -264,6 +278,39 @@ class OverlayConsumerEvent(BaseEvent):
                 continue
             merged.update({k: v for k, v in snapshot.items() if k != "_tick"})
         return merged
+
+    def _push_to_broker(self) -> None:
+        """POST the merged pacing snapshot to the public broker."""
+        body = json.dumps(self._collect_pacing_states()).encode("utf-8")
+        req = urllib.request.Request(
+            self.broker_url,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "x-broker-token": self.broker_token,
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
+            resp.read()
+
+    def _broker_push_loop(self) -> None:
+        """Push the pacing snapshot to the broker twice a second."""
+        failures = 0
+        while not self.killed:
+            try:
+                self._push_to_broker()
+                failures = 0
+            except Exception as exc:
+                failures += 1
+                if failures == 1 or failures % 120 == 0:
+                    self.logger.warning(
+                        "Broker push failed (%d in a row): %s", failures, exc
+                    )
+            try:
+                self.sleep(0.5)
+            except KeyboardInterrupt:
+                break
 
     def _push_pacing_states(self) -> None:
         """Send each connected pacing tab only its own driver's state."""

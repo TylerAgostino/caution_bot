@@ -99,6 +99,8 @@ class RaceControlApp:
         self.chat_consumer_config = {}
         self.overlay_consumer_config = {
             "port": "8765",
+            "broker_url": "",
+            "broker_token": "",
         }
         self.text_consumer_enabled = False
         self.audio_consumer_enabled = False
@@ -2563,6 +2565,8 @@ class RaceControlApp:
         if not self.overlay_consumer_config:
             self.overlay_consumer_config = {
                 "port": "8765",
+                "broker_url": "",
+                "broker_token": "",
             }
         config = self.overlay_consumer_config
 
@@ -2582,6 +2586,8 @@ class RaceControlApp:
             self.overlay_consumer_enabled = e.control.value
             disabled = not e.control.value or self.is_running
             port_field.disabled = disabled
+            broker_url_field.disabled = disabled
+            broker_token_field.disabled = disabled
             self.page.update()
 
         enable_check = ft.Checkbox(
@@ -2597,6 +2603,25 @@ class RaceControlApp:
             width=90,
             disabled=not self.overlay_consumer_enabled or self.is_running,
             on_change=lambda e: update_config("port", e.control.value),
+        )
+
+        broker_url_field = ft.TextField(
+            label="Public broker URL (optional)",
+            hint_text="https://overlays.example.com/ingest/pacing",
+            value=config.get("broker_url", ""),
+            width=320,
+            disabled=not self.overlay_consumer_enabled or self.is_running,
+            on_change=lambda e: update_config("broker_url", e.control.value),
+        )
+
+        broker_token_field = ft.TextField(
+            label="Broker token",
+            value=config.get("broker_token", ""),
+            password=True,
+            can_reveal_password=True,
+            width=160,
+            disabled=not self.overlay_consumer_enabled or self.is_running,
+            on_change=lambda e: update_config("broker_token", e.control.value),
         )
 
         url_text = ft.Text(
@@ -2630,6 +2655,15 @@ class RaceControlApp:
                 ),
                 enable_check,
                 ft.Row([port_field], spacing=8),
+                ft.Row([broker_url_field, broker_token_field], spacing=8),
+                ft.Text(
+                    "When set, the pacing overlay state is also pushed to an "
+                    "always-on broker (overlay-proxy/broker) so drivers can load "
+                    "https://.../pacing?id=... without this machine being up.",
+                    size=11,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                    italic=True,
+                ),
                 ft.Row(
                     [
                         ft.Icon(ft.Icons.LINK, size=14, color=ft.Colors.BLUE),
@@ -2963,6 +2997,12 @@ class RaceControlApp:
                             ),
                             "height": int(
                                 self.overlay_consumer_config.get("height", 1080)
+                            ),
+                            "broker_url": self.overlay_consumer_config.get(
+                                "broker_url", ""
+                            ),
+                            "broker_token": self.overlay_consumer_config.get(
+                                "broker_token", ""
                             ),
                         },
                     }
@@ -3543,7 +3583,7 @@ class RaceControlApp:
         self.overlay_consumer_enabled = overlay_consumer.get("enabled", False)
         self.overlay_consumer_config = overlay_consumer.get(
             "config",
-            {"port": "8765"},
+            {"port": "8765", "broker_url": "", "broker_token": ""},
         )
 
         # Load Aussie Pursuit
