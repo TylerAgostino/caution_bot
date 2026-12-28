@@ -36,7 +36,7 @@ services:
   # Blank while the bot is not pushing. Pinned to a commit SHA for immutable
   # deploys; main alone publishes the latest tag.
   broker:
-    image: ghcr.io/tyleragostino/caution-bot-broker:b45069b0e471114c02b4b3b3370b3afe4eb16230
+    image: ghcr.io/tyleragostino/caution-bot-broker:10a2e33a12967320e3f5fbedeee285bf7e84e0b7
     container_name: caution-bot-broker
     restart: unless-stopped
     environment:
