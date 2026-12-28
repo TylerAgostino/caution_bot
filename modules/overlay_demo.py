@@ -39,6 +39,40 @@ DEMO_DRIVERS = [
     },
 ]
 
+# First 20 racing drivers from tests/fixtures/bathurst.json.gz. Keep this
+# roster self-contained so the packaged bot does not need test fixtures.
+F1_DEMO_DRIVERS = [
+    {
+        "CarIdx": car_idx,
+        "CarNumber": car_number,
+        "UserID": user_id,
+        "CarIsPaceCar": 0,
+        "UserName": user_name,
+    }
+    for car_idx, car_number, user_id, user_name in [
+        (1, "9", 715269, "Brooks Clayton"),
+        (2, "69", 532866, "Agosto Tylerstino"),
+        (3, "11", 275661, "Jake Kacik"),
+        (4, "3", 390963, "Josh Freed"),
+        (5, "02", 526514, "Ryan Murphy"),
+        (6, "703", 155659, "Mathieu Dupuis"),
+        (7, "65", 1036321, "Justin Bresee"),
+        (8, "119", 436586, "Rognald HotDognald"),
+        (9, "187", 620410, "Ben Williams"),
+        (10, "38", 923242, "Sebastian Klose"),
+        (11, "71", 603750, "Evan Campbell"),
+        (12, "39", 93825, "Jordan Babcock"),
+        (13, "19", 168010, "Alex Koffard"),
+        (14, "8", 746385, "Jason L"),
+        (15, "68", 399744, "Szofer"),
+        (16, "7", 134173, "Corey Barrett"),
+        (17, "64", 89801, "Mr. Hall"),
+        (18, "12", 151153, "Ryan Verhulst"),
+        (19, "017", 463140, "Erik Ronnenberg"),
+        (20, "666", 647365, "Carson Catlin"),
+    ]
+]
+
 DEMO_RUNNING_ORDER = [
     {"CarIdx": d["CarIdx"], "CarNumber": d["CarNumber"]} for d in DEMO_DRIVERS
 ]
@@ -209,7 +243,7 @@ def build_pacing_demo_scenario():
 
 
 def _f1_driver(position, car_number, times, *, status="safe", no_current_time=False, finished=False):
-    driver = next(d for d in DEMO_DRIVERS if d["CarNumber"] == str(car_number))
+    driver = next(d for d in F1_DEMO_DRIVERS if d["CarNumber"] == str(car_number))
     return {
         "position": position,
         "car_num": str(car_number),
@@ -223,50 +257,56 @@ def _f1_driver(position, car_number, times, *, status="safe", no_current_time=Fa
     }
 
 
+def _f1_time(position: int, session: int) -> str:
+    """Format a deterministic lap time for one driver and qualifying round."""
+    seconds = 83.0 + position * 0.15 - session * 0.1
+    return f"{int(seconds // 60):02d}:{seconds % 60:06.3f}"
+
+
 def build_f1_demo_states():
-    """Return pre-session, live-Q1, and final-results F1 overlay states."""
+    """Return pre-session, live-Q1, and final-Q3 F1 overlay states."""
     sessions = ["Q1", "Q2", "Q3"]
     pre_drivers = [
-        _f1_driver(index + 1, d["CarNumber"], {}) for index, d in enumerate(DEMO_DRIVERS)
+        _f1_driver(index + 1, d["CarNumber"], {})
+        for index, d in enumerate(F1_DEMO_DRIVERS)
     ]
-    live_drivers = [
-        _f1_driver(1, "27", {"Q1": "01:23.456"}),
-        _f1_driver(2, "8", {"Q1": "01:24.101"}),
-        _f1_driver(3, "4", {"Q1": "01:24.550"}, status="at_risk"),
-        _f1_driver(
-            4,
-            "69",
-            {},
-            status="elimination_zone",
-            no_current_time=True,
-        ),
-    ]
-    result_drivers = [
-        _f1_driver(
-            1,
-            "27",
-            {"Q1": "01:23.456", "Q2": "01:22.900", "Q3": "01:23.100"},
-            finished=True,
-        ),
-        _f1_driver(
-            2,
-            "8",
-            {"Q1": "01:24.101", "Q2": "01:23.400", "Q3": "01:23.800"},
-            finished=True,
-        ),
-        _f1_driver(
-            3,
-            "4",
-            {"Q1": "01:24.550", "Q2": "01:24.000", "Q3": "01:24.200"},
-            finished=True,
-        ),
-        _f1_driver(
-            4,
-            "69",
-            {"Q1": "01:25.000", "Q2": "01:24.500", "Q3": "01:24.900"},
-            finished=True,
-        ),
-    ]
+    live_drivers = []
+    result_drivers = []
+
+    for index, driver in enumerate(F1_DEMO_DRIVERS):
+        position = index + 1
+        live_times = {"Q1": _f1_time(position, 1)} if position <= 15 else {}
+        if position > 15:
+            live_status = "elimination_zone"
+        elif position == 15:
+            live_status = "at_risk"
+        else:
+            live_status = "safe"
+        live_drivers.append(
+            _f1_driver(
+                position,
+                driver["CarNumber"],
+                live_times,
+                status=live_status,
+                no_current_time=position > 15,
+            )
+        )
+
+        result_times = {"Q1": _f1_time(position, 1)}
+        if position <= 15:
+            result_times["Q2"] = _f1_time(position, 2)
+        if position <= 10:
+            result_times["Q3"] = _f1_time(position, 3)
+        result_drivers.append(
+            _f1_driver(
+                position,
+                driver["CarNumber"],
+                result_times,
+                status="safe" if position <= 10 else "knocked_out",
+                finished=position <= 10,
+            )
+        )
+
     return [
         {
             "session_name": "Pre-Q1",
@@ -283,7 +323,7 @@ def build_f1_demo_states():
             "drivers": live_drivers,
         },
         {
-            "session_name": "Q1",
+            "session_name": "Q3",
             "time_remaining": "--:--",
             "checkered_flag": True,
             "sessions": sessions,

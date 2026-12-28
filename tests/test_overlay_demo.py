@@ -32,11 +32,21 @@ def test_demo_scenarios_cover_f1_and_code69():
     assert [state["session_name"] for state in f1_states] == [
         "Pre-Q1",
         "Q1",
-        "Q1",
+        "Q3",
     ]
-    assert f1_states[0]["drivers"][0]["user_id"] == "111"
+    assert all(len(state["drivers"]) == 20 for state in f1_states)
+    assert f1_states[0]["drivers"][0]["user_id"] == "715269"
+    assert f1_states[0]["drivers"][0]["driver_name"] == "Brooks Clayton"
     assert f1_states[-1]["checkered_flag"] is True
-    assert all(driver["finished"] for driver in f1_states[-1]["drivers"])
+    assert sum(driver["finished"] for driver in f1_states[-1]["drivers"]) == 10
+    assert all(
+        "Q3" in driver["session_times"]
+        for driver in f1_states[-1]["drivers"][:10]
+    )
+    assert all(
+        "Q3" not in driver["session_times"]
+        for driver in f1_states[-1]["drivers"][10:]
+    )
 
 
 def test_overlay_demo_mode_cycles_f1_and_pacing():
@@ -54,4 +64,4 @@ def test_overlay_demo_mode_cycles_f1_and_pacing():
 
     assert event._collect_pacing_states()
     assert event._demo_f1_state["session_name"] == "Q1"
-    assert event._demo_f1_state["drivers"][0]["car_num"] == "27"
+    assert event._demo_f1_state["drivers"][0]["car_num"] == "9"

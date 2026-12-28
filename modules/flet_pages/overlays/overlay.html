@@ -1055,6 +1055,18 @@
                 return html;
             }
 
+            function latestSessionWithTimes(sessions, drivers) {
+                for (let index = sessions.length - 1; index >= 0; index--) {
+                    const session = sessions[index];
+                    if (
+                        drivers.some((d) => (d.session_times || {})[session])
+                    ) {
+                        return session;
+                    }
+                }
+                return null;
+            }
+
             function renderBoard(state) {
                 const {
                     session_name = "",
@@ -1071,8 +1083,6 @@
                     showBoardGreenFlag();
                 boardPrevSession = session_name;
 
-                boardSessEl.textContent = boardDisplayLabel(session_name);
-
                 if (checkered_flag) {
                     boardHdr.classList.add("flag-checkered");
                     boardHdr.classList.remove("flag-green");
@@ -1087,8 +1097,6 @@
                     boardTimerEl.textContent = time_remaining;
                 }
 
-                if (!drivers.length) return;
-
                 // Session is fully over when the flag is out AND every
                 // non-knocked-out driver has already set their final time.
                 const allActiveDone =
@@ -1096,6 +1104,15 @@
                     drivers.every(
                         (d) => d.status === "knocked_out" || d.finished,
                     );
+
+                // A producer can label a final payload with an earlier round.
+                // The populated time columns are authoritative for final results.
+                const resultsSession = allActiveDone
+                    ? latestSessionWithTimes(sessions, drivers) || session_name
+                    : session_name;
+                boardSessEl.textContent = boardDisplayLabel(resultsSession);
+
+                if (!drivers.length) return;
 
                 // When showing final results, suppress the active-column
                 // highlight so no single column appears "current".
