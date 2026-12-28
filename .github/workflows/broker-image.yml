@@ -9,6 +9,7 @@ on:
       - feature/code69-pacing-overlay
     paths:
       - 'overlay-proxy/broker/**'
+      - 'modules/flet_pages/overlays/overlay.html'
       - 'modules/flet_pages/overlays/pacing.html'
       - '.github/workflows/broker-image.yml'
 
