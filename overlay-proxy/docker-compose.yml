@@ -16,15 +16,18 @@ services:
       - '8769:8080'
       # HAProxy stats dashboard
       - '8404:8404'
+    depends_on:
+      - broker
     volumes:
       - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     networks:
       - overlay-network
     healthcheck:
-      test: ['CMD', 'haproxy', '-f', '/usr/local/etc/haproxy/haproxy.cfg']
+      test: ['CMD', 'haproxy', '-c', '-f', '/usr/local/etc/haproxy/haproxy.cfg']
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 5s
     logging:
       driver: 'json-file'
       options:
