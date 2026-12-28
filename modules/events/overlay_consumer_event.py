@@ -5,7 +5,10 @@ Serves browser-based OBS overlays over a local HTTP server.
 
 Endpoints
 ---------
-GET /                    – Consolidated qualifying overlay (timing tower + standings board).
+GET /                    – Consolidated overlay. Bare URL is broadcast-only;
+                           ?id=<id> adds Code 69 pacing and F1 driver highlighting.
+GET /overlay             – Alias for the consolidated overlay.
+GET /f1[?id=<id>]        – F1 timing/standings only; optional driver highlighting.
 GET /pacing?id=<id>      – Driver-facing Code 69 pacing overlay. <id> is the driver's
                            car number or iRacing UserID.
 GET /static/fonts/<name> – Font files served from the flet_pages/fonts/ directory.
@@ -54,6 +57,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 from modules.events import BaseEvent
+from modules.overlay_demo import build_f1_demo_states, build_pacing_demo_scenario
 
 if TYPE_CHECKING:
     from modules.events.f1_qualifying_event import F1QualifyingEvent
@@ -82,6 +86,9 @@ def get_lan_ip() -> str | None:
 
 
 _FONTS_DIR = _OVERLAY_HTML.parent.parent / "fonts"
+_DEMO_PACING_STEP_SECONDS = 8.0
+_DEMO_F1_STEP_SECONDS = 6.0
+_BROKER_HEARTBEAT_SECONDS = 2.0
 
 
 # --------------------------------------------------------------------------- #
@@ -121,6 +128,8 @@ class OverlayConsumerEvent(BaseEvent):
         Overlay canvas width in pixels (default 1920).
     height : int
         Overlay canvas height in pixels (default 1080).
+    demo_mode : bool
+        Cycle scripted F1 and Code 69 overlays instead of live event data.
     """
 
     def __init__(
@@ -130,6 +139,7 @@ class OverlayConsumerEvent(BaseEvent):
         height: int = 1080,
         broker_url: str = "",
         broker_token: str = "",
+        demo_mode: bool = False,
         *args,
         **kwargs,
     ):
@@ -142,6 +152,38 @@ class OverlayConsumerEvent(BaseEvent):
         # from an always-on origin instead of this machine.
         self.broker_url = str(broker_url or "").strip()
         self.broker_token = str(broker_token or "").strip()
+        self._broker_lock = threading.Lock()
+        self._broker_pending: dict[str, dict | None] = {
+            "pacing": {},
+            "f1": None,
+            "rc": None,
+        }
+        self._broker_pending_seq: dict[str, int] = {
+            "pacing": 0,
+            "f1": 0,
+            "rc": 0,
+        }
+        self._broker_sent_seq: dict[str, int] = {
+            "pacing": 0,
+            "f1": 0,
+            "rc": 0,
+        }
+        self._broker_last_posted: dict[str, float] = {
+            "pacing": 0.0,
+            "f1": 0.0,
+            "rc": 0.0,
+        }
+        self.demo_mode = bool(demo_mode)
+        self._demo_pacing_steps: list[dict] = []
+        self._demo_f1_steps: list[dict] = []
+        self._demo_pacing_idx = 0
+        self._demo_f1_idx = 0
+        self._demo_pacing_started = 0.0
+        self._demo_f1_started = 0.0
+        self._demo_pacing_state: dict = {}
+        self._demo_f1_state: dict | None = None
+        if self.demo_mode:
+            self._reset_demo()
 
         # Per-overlay SSE client queues: list of queue.Queue, one per connected tab.
         self._rc_clients: list[queue.Queue] = []
@@ -161,16 +203,58 @@ class OverlayConsumerEvent(BaseEvent):
 
         self._server = None
 
+    def _reset_demo(self) -> None:
+        """Load the scripted overlay demos and start both cycles."""
+        self._demo_pacing_steps = [
+            step for step in build_pacing_demo_scenario() if step is not None
+        ]
+        self._demo_f1_steps = build_f1_demo_states()
+        self._demo_pacing_idx = 0
+        self._demo_f1_idx = 0
+        now = time.monotonic()
+        self._demo_pacing_started = now
+        self._demo_f1_started = now
+        self._demo_pacing_state = (
+            dict(self._demo_pacing_steps[0]) if self._demo_pacing_steps else {}
+        )
+        self._demo_f1_state = self._demo_f1_steps[0] if self._demo_f1_steps else None
+
+    def _advance_demo(self) -> None:
+        """Advance the F1 and pacing demo cycles independently."""
+        if not self.demo_mode:
+            return
+        now = time.monotonic()
+        if (
+            self._demo_pacing_steps
+            and now - self._demo_pacing_started >= _DEMO_PACING_STEP_SECONDS
+        ):
+            self._demo_pacing_idx = (self._demo_pacing_idx + 1) % len(
+                self._demo_pacing_steps
+            )
+            self._demo_pacing_started = now
+            self._demo_pacing_state = dict(
+                self._demo_pacing_steps[self._demo_pacing_idx]
+            )
+        if (
+            self._demo_f1_steps
+            and now - self._demo_f1_started >= _DEMO_F1_STEP_SECONDS
+        ):
+            self._demo_f1_idx = (self._demo_f1_idx + 1) % len(self._demo_f1_steps)
+            self._demo_f1_started = now
+            self._demo_f1_state = self._demo_f1_steps[self._demo_f1_idx]
+
     # ---------------------------------------------------------------------- #
     # Public broadcast helpers (called from event_sequence loop)
     # ---------------------------------------------------------------------- #
 
     def push_rc_message(self, title: str, text: str) -> None:
         """Broadcast a race-control banner to all connected /rc-message clients."""
-        payload = json.dumps({"title": title, "text": text})
+        message = {"title": title, "text": text}
+        payload = json.dumps(message)
         with self._clients_lock:
             for q in list(self._rc_clients):
                 q.put(payload)
+        self._publish_broker_rc(message)
 
     def push_f1_state(self, state: dict) -> None:
         """Broadcast an F1 timing-tower update to all connected /f1-timing clients."""
@@ -178,6 +262,7 @@ class OverlayConsumerEvent(BaseEvent):
         with self._clients_lock:
             for q in list(self._f1_clients):
                 q.put(payload)
+        self._publish_broker_f1_state(state)
 
     # ---------------------------------------------------------------------- #
     # BaseEvent overrides
@@ -223,13 +308,19 @@ class OverlayConsumerEvent(BaseEvent):
                     except queue.Empty:
                         pass
 
+                    self._advance_demo()
+
                     # F1 timing tower state
-                    if self.f1_event is not None:
+                    if self.demo_mode:
+                        state = self._demo_f1_state
+                    elif self.f1_event is not None:
                         state = self._build_f1_state()
-                        # Only push when state actually changes to reduce traffic.
-                        if state and state != last_f1_state:
-                            self.push_f1_state(state)
-                            last_f1_state = state
+                    else:
+                        state = None
+                    # Only push when state actually changes to reduce traffic.
+                    if state and state != last_f1_state:
+                        self.push_f1_state(state)
+                        last_f1_state = state
 
                     # Driver pacing overlays
                     self._push_pacing_states()
@@ -261,6 +352,9 @@ class OverlayConsumerEvent(BaseEvent):
         Snapshots whose tick has not advanced for a few seconds are dropped:
         a wedged/cancelled event must not keep the overlay lit forever.
         """
+        if self.demo_mode:
+            return dict(self._demo_pacing_state)
+
         merged: dict = {}
         now = time.monotonic()
         for ev in self.code69_events:
@@ -279,11 +373,33 @@ class OverlayConsumerEvent(BaseEvent):
             merged.update({k: v for k, v in snapshot.items() if k != "_tick"})
         return merged
 
-    def _push_to_broker(self) -> None:
-        """POST the merged pacing snapshot to the public broker."""
-        body = json.dumps(self._collect_pacing_states()).encode("utf-8")
+    def _broker_endpoint(self, kind: str) -> str:
+        base = self.broker_url.rstrip("/")
+        # Older presets stored the full pacing endpoint. Accept it, but derive
+        # the base URL so F1 and race-control streams can also be published.
+        legacy_suffix = "/ingest/pacing"
+        if base.endswith(legacy_suffix):
+            base = base[: -len(legacy_suffix)]
+        return f"{base}/ingest/{kind}"
+
+    def _publish_broker_stream(self, kind: str, payload: dict) -> None:
+        with self._broker_lock:
+            self._broker_pending[kind] = payload
+            self._broker_pending_seq[kind] += 1
+
+    def _publish_broker_pacing(self, snapshot: dict) -> None:
+        self._publish_broker_stream("pacing", snapshot)
+
+    def _publish_broker_f1_state(self, state: dict) -> None:
+        self._publish_broker_stream("f1", state)
+
+    def _publish_broker_rc(self, message: dict) -> None:
+        self._publish_broker_stream("rc", message)
+
+    def _post_to_broker(self, kind: str, payload: dict) -> None:
+        body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
-            self.broker_url,
+            self._broker_endpoint(kind),
             data=body,
             headers={
                 "Content-Type": "application/json",
@@ -294,12 +410,35 @@ class OverlayConsumerEvent(BaseEvent):
         with urllib.request.urlopen(req, timeout=2.0) as resp:
             resp.read()
 
+    def _broker_push_once(self) -> None:
+        """Send each stream's latest pending state to the public broker."""
+        now = time.monotonic()
+        for kind in ("pacing", "f1", "rc"):
+            with self._broker_lock:
+                seq = self._broker_pending_seq[kind]
+                if seq == 0:
+                    continue
+                heartbeat = (
+                    kind in ("pacing", "f1")
+                    and now - self._broker_last_posted[kind] >= _BROKER_HEARTBEAT_SECONDS
+                )
+                if self._broker_sent_seq[kind] == seq and not heartbeat:
+                    continue
+                payload = self._broker_pending[kind]
+            self._post_to_broker(kind, payload)
+            with self._broker_lock:
+                # A newer payload can be published while the HTTP POST is in
+                # flight. Mark only the sent generation complete; the newer
+                # sequence remains pending for the next loop.
+                self._broker_sent_seq[kind] = max(self._broker_sent_seq[kind], seq)
+                self._broker_last_posted[kind] = time.monotonic()
+
     def _broker_push_loop(self) -> None:
-        """Push the pacing snapshot to the broker twice a second."""
+        """Push overlay state to the broker twice a second."""
         failures = 0
         while not self.killed:
             try:
-                self._push_to_broker()
+                self._broker_push_once()
                 failures = 0
             except Exception as exc:
                 failures += 1
@@ -314,11 +453,12 @@ class OverlayConsumerEvent(BaseEvent):
 
     def _push_pacing_states(self) -> None:
         """Send each connected pacing tab only its own driver's state."""
+        snapshot = self._collect_pacing_states()
+        self._publish_broker_pacing(snapshot)
         with self._clients_lock:
             clients = list(self._pacing_clients)
         if not clients:
             return
-        snapshot = self._collect_pacing_states()
         idle = json.dumps({"active": False})
         for key, client_q in clients:
             state = snapshot.get(key)
@@ -333,6 +473,12 @@ class OverlayConsumerEvent(BaseEvent):
         ev = self.f1_event
         if ev is None:
             return None
+        user_ids: dict[str, str] = {}
+        try:
+            for driver in self.sdk["DriverInfo"]["Drivers"]:
+                user_ids[str(driver["CarNumber"])] = str(driver.get("UserID", ""))
+        except Exception:
+            pass
         try:
             # Acquire the leaderboard lock (if present) so we never copy a
             # DataFrame that the F1 event thread is currently rebuilding.
@@ -440,6 +586,7 @@ class OverlayConsumerEvent(BaseEvent):
                     {
                         "position": pos + 1,
                         "car_num": str(car_num),
+                        "user_id": user_ids.get(str(car_num), ""),
                         "driver_name": str(row.get("Driver", "Unknown")),
                         "best_time": _fmt_time(best_time),
                         "status": status,
@@ -518,6 +665,8 @@ class OverlayConsumerEvent(BaseEvent):
                     self._handle_sse(event._rc_clients)
                 elif path == "/sse/f1":
                     self._handle_sse(event._f1_clients)
+                elif path in ("/", "/overlay", "/f1"):
+                    self._serve_html(_OVERLAY_HTML)
                 elif path == "/pacing":
                     self._serve_html(_PACING_HTML)
                 elif path == "/sse/pacing":

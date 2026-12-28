@@ -1,3 +1,7 @@
+# Overlay deployment for Portainer (Stacks -> Repository -> overlay-proxy/docker-compose.yml).
+# The broker image is built and pushed by .github/workflows/broker-image.yml;
+# Portainer only pulls it, never builds.
+
 version: '3.8'
 
 services:
@@ -27,21 +31,18 @@ services:
         max-size: '10m'
         max-file: '3'
 
-  # Pacing overlay broker - always-on origin for driver /pacing pages.
-  # Serves the page + SSE with replay; the bot pushes state via POST
-  # /ingest/pacing (x-broker-token). Falls back to the demo scenario
-  # when nothing is pushing.
-  # Image is built and pushed by .github/workflows/broker-image.yml;
-  # Portainer only needs to pull it, not build it. Pinned to a commit SHA
-  # for immutable deploys; main alone publishes the latest tag.
+  # Overlay broker - always-on origin for F1, race-control, and Code 69 overlays.
+  # Routes: /, /overlay, /f1, /pacing, with SSE replay and POST ingest.
+  # Blank while the bot is not pushing. Pinned to a commit SHA for immutable
+  # deploys; main alone publishes the latest tag.
   broker:
     image: ghcr.io/tyleragostino/caution-bot-broker:b45069b0e471114c02b4b3b3370b3afe4eb16230
-    container_name: pacing-broker
+    container_name: caution-bot-broker
     restart: unless-stopped
     environment:
       BROKER_TOKEN: '${BROKER_TOKEN:?set BROKER_TOKEN in the environment or a .env file next to docker-compose.yml}'
     ports:
-      # direct access for testing; caddy fronts this on 443
+      # direct access for testing
       - '8770:8080'
     networks:
       - overlay-network
@@ -51,25 +52,6 @@ services:
         max-size: '10m'
         max-file: '3'
 
-# # Automatic HTTPS in front of the broker (edit Caddyfile, set domain).
-# caddy:
-#   image: caddy:2
-#   container_name: overlay-tls
-#   restart: unless-stopped
-#   ports:
-#     - '80:80'
-#     - '443:443'
-#   volumes:
-#     - ./Caddyfile:/etc/caddy/Caddyfile:ro
-#     - caddy_data:/data
-#     - caddy_config:/config
-#   networks:
-#     - overlay-network
-
 networks:
   overlay-network:
     driver: bridge
-
-volumes:
-  caddy_data:
-  caddy_config:

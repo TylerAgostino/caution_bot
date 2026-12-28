@@ -593,6 +593,7 @@
                 transform: translateX(-50%);
                 width: 50%;
                 max-width: calc(var(--scale, 1) * 1440px);
+                z-index: 10;
             }
             .rc-banner {
                 display: flex;
@@ -653,6 +654,25 @@
                 transform: rotate(180deg);
                 flex-shrink: 0;
             }
+            .driver-row.selected-driver,
+            .standings-row.selected-driver {
+                outline: calc(var(--scale, 1) * 2px) solid var(--accent);
+                outline-offset: calc(var(--scale, 1) * -2px);
+            }
+
+            #pacing-frame {
+                position: fixed;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                border: 0;
+                background: transparent;
+                pointer-events: none;
+                z-index: 5;
+            }
+            #pacing-frame.hidden {
+                display: none;
+            }
         </style>
     </head>
     <body>
@@ -701,6 +721,7 @@
             </div>
         </div>
         <!-- /.overlay -->
+        <iframe id="pacing-frame" class="hidden" title="Code 69 pacing"></iframe>
 
         <script>
             /* ====================================================================== */
@@ -723,6 +744,27 @@
                 window.addEventListener("resize", updateScale);
                 updateScale();
             })();
+
+            const overlayParams = new URLSearchParams(location.search);
+            const selectedDriverId = (overlayParams.get("id") || "")
+                .trim()
+                .replace(/^#/, "");
+            const isF1Only = location.pathname === "/f1";
+            const pacingFrame = document.getElementById("pacing-frame");
+
+            function isSelectedDriver(driver) {
+                return (
+                    !!selectedDriverId &&
+                    (String(driver.car_num) === selectedDriverId ||
+                        String(driver.user_id || "") === selectedDriverId)
+                );
+            }
+
+            if (!isF1Only && selectedDriverId) {
+                pacingFrame.src =
+                    "/pacing?id=" + encodeURIComponent(selectedDriverId);
+                pacingFrame.classList.remove("hidden");
+            }
 
             /* ====================================================================== */
             /* RACE CONTROL BANNER                                                      */
@@ -806,6 +848,9 @@
                     posChange > 0 ? "up" : posChange < 0 ? "down" : "";
                 const arrowChar =
                     posChange > 0 ? "▲" : posChange < 0 ? "▼" : "";
+                const selectedClass = isSelectedDriver(d)
+                    ? " selected-driver"
+                    : "";
 
                 let timeInner;
                 if (d.status !== "knocked_out" && d.no_current_time) {
@@ -819,7 +864,7 @@
                 }
 
                 return (
-                    `<div class="driver-row ${esc(d.status || "safe")}" data-car="${esc(d.car_num)}">` +
+                    `<div class="driver-row ${esc(d.status || "safe")}${selectedClass}" data-car="${esc(d.car_num)}">` +
                     `<div class="row-indicator"></div>` +
                     `<div class="row-pos">${esc(String(d.position))}</div>` +
                     `<div class="row-car">${esc(d.car_num)}</div>` +
@@ -973,7 +1018,10 @@
 
             function makeStandingsRow(d, sessions, activeQ, checkeredOut) {
                 const times = d.session_times || {};
-                let html = `<div class="standings-row ${esc(d.status || "safe")}">`;
+                const selectedClass = isSelectedDriver(d)
+                    ? " selected-driver"
+                    : "";
+                let html = `<div class="standings-row ${esc(d.status || "safe")}${selectedClass}">`;
                 html += `<div class="s-indicator col-indicator"></div>`;
                 html += `<div class="s-pos col-pos">${esc(String(d.position))}</div>`;
                 html += `<div class="s-car col-car">${esc(d.car_num)}</div>`;

@@ -101,6 +101,7 @@ class RaceControlApp:
             "port": "8765",
             "broker_url": "",
             "broker_token": "",
+            "demo_mode": False,
         }
         self.text_consumer_enabled = False
         self.audio_consumer_enabled = False
@@ -2567,6 +2568,7 @@ class RaceControlApp:
                 "port": "8765",
                 "broker_url": "",
                 "broker_token": "",
+                "demo_mode": False,
             }
         config = self.overlay_consumer_config
 
@@ -2579,7 +2581,9 @@ class RaceControlApp:
             pacing_url_text.value = (
                 f"http://{host}:{port}/pacing?id=<car number or iRacing ID>"
             )
+            f1_url_text.value = f"http://{host}:{port}/f1"
             url_text.update()
+            f1_url_text.update()
             pacing_url_text.update()
 
         def toggle_enabled(e):
@@ -2588,6 +2592,7 @@ class RaceControlApp:
             port_field.disabled = disabled
             broker_url_field.disabled = disabled
             broker_token_field.disabled = disabled
+            demo_check.disabled = disabled
             self.page.update()
 
         enable_check = ft.Checkbox(
@@ -2595,6 +2600,13 @@ class RaceControlApp:
             value=self.overlay_consumer_enabled,
             on_change=toggle_enabled,
             disabled=self.is_running,
+        )
+
+        demo_check = ft.Checkbox(
+            label="Demo mode (F1 standings + Code 69)",
+            value=bool(config.get("demo_mode", False)),
+            disabled=not self.overlay_consumer_enabled or self.is_running,
+            on_change=lambda e: update_config("demo_mode", e.control.value),
         )
 
         port_field = ft.TextField(
@@ -2607,7 +2619,7 @@ class RaceControlApp:
 
         broker_url_field = ft.TextField(
             label="Public broker URL (optional)",
-            hint_text="https://overlays.example.com/ingest/pacing",
+            hint_text="https://overlays.example.com",
             value=config.get("broker_url", ""),
             width=320,
             disabled=not self.overlay_consumer_enabled or self.is_running,
@@ -2626,6 +2638,13 @@ class RaceControlApp:
 
         url_text = ft.Text(
             f"http://localhost:{config.get('port', '8765')}/",
+            size=11,
+            color=ft.Colors.BLUE,
+            selectable=True,
+        )
+
+        f1_url_text = ft.Text(
+            f"http://localhost:{config.get('port', '8765')}/f1",
             size=11,
             color=ft.Colors.BLUE,
             selectable=True,
@@ -2654,6 +2673,7 @@ class RaceControlApp:
                     italic=True,
                 ),
                 enable_check,
+                demo_check,
                 ft.Row([port_field], spacing=8),
                 ft.Row([broker_url_field, broker_token_field], spacing=8),
                 ft.Text(
@@ -2670,6 +2690,21 @@ class RaceControlApp:
                         url_text,
                     ],
                     spacing=4,
+                ),
+                ft.Row(
+                    [
+                        ft.Icon(ft.Icons.LINK, size=14, color=ft.Colors.BLUE),
+                        f1_url_text,
+                    ],
+                    spacing=4,
+                ),
+                ft.Text(
+                    "URLs: / is broadcast-only; /?id=<car> adds driver pacing and "
+                    "F1 highlighting; /f1 is F1-only with optional ?id highlighting; "
+                    "/pacing?id=<car> is Code 69 driver view.",
+                    size=11,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                    italic=True,
                 ),
                 ft.Text(
                     "Driver Code 69 pacing overlay (share with drivers):",
@@ -3003,6 +3038,9 @@ class RaceControlApp:
                             ),
                             "broker_token": self.overlay_consumer_config.get(
                                 "broker_token", ""
+                            ),
+                            "demo_mode": bool(
+                                self.overlay_consumer_config.get("demo_mode", False)
                             ),
                         },
                     }
@@ -3583,7 +3621,12 @@ class RaceControlApp:
         self.overlay_consumer_enabled = overlay_consumer.get("enabled", False)
         self.overlay_consumer_config = overlay_consumer.get(
             "config",
-            {"port": "8765", "broker_url": "", "broker_token": ""},
+            {
+                "port": "8765",
+                "broker_url": "",
+                "broker_token": "",
+                "demo_mode": False,
+            },
         )
 
         # Load Aussie Pursuit

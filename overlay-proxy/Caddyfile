@@ -1,6 +1,0 @@
-# Public TLS front for the pacing broker.
-# Replace the domain, then: docker compose up -d caddy
-# Caddy provisions Let's Encrypt automatically.
-overlays.example.com {
-	reverse_proxy broker:8080
-}
