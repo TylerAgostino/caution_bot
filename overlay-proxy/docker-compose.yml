@@ -16,6 +16,9 @@ services:
     environment:
       BROKER_TOKEN: '${BROKER_TOKEN:?set BROKER_TOKEN in the environment or a .env file next to docker-compose.yml}'
     ports:
+      # 8769 preserves the existing nginx upstream.
+      - '8769:8080'
+      # Direct testing endpoint.
       - '8770:8080'
     logging:
       driver: 'json-file'
