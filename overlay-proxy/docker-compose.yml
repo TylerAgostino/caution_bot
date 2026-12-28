@@ -5,35 +5,6 @@
 version: '3.8'
 
 services:
-  # HAProxy - Intelligent load balancer with active health checks
-  # This sits between nginx and your backend servers
-  haproxy:
-    image: haproxy:2.8.24
-    container_name: overlay-failover-proxy
-    restart: unless-stopped
-    ports:
-      # Expose port 8080 for nginx to connect to
-      - '8769:8080'
-      # HAProxy stats dashboard
-      - '8404:8404'
-    depends_on:
-      - broker
-    volumes:
-      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-    networks:
-      - overlay-network
-    healthcheck:
-      test: ['CMD', 'haproxy', '-c', '-f', '/usr/local/etc/haproxy/haproxy.cfg']
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 5s
-    logging:
-      driver: 'json-file'
-      options:
-        max-size: '10m'
-        max-file: '3'
-
   # Overlay broker - always-on origin for F1, race-control, and Code 69 overlays.
   # Routes: /, /overlay, /f1, /pacing, with SSE replay and POST ingest.
   # Blank while the bot is not pushing. Pinned to a commit SHA for immutable
@@ -45,16 +16,9 @@ services:
     environment:
       BROKER_TOKEN: '${BROKER_TOKEN:?set BROKER_TOKEN in the environment or a .env file next to docker-compose.yml}'
     ports:
-      # direct access for testing
       - '8770:8080'
-    networks:
-      - overlay-network
     logging:
       driver: 'json-file'
       options:
         max-size: '10m'
         max-file: '3'
-
-networks:
-  overlay-network:
-    driver: bridge

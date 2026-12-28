@@ -1207,10 +1207,10 @@
             };
 
             /* ====================================================================== */
-            /* PERIODIC REFRESH FOR FAILOVER CUTOVER                                    */
+            /* STALE CONNECTION RECOVERY                                                */
             /* ====================================================================== */
-            // Only refresh if we haven't received data for a while, indicating
-            // the server may have gone down and we need to reconnect to the failover.
+            // Refresh when the broker has stopped sending updates, so a dropped
+            // SSE connection recovers without a manual reload.
             const DATA_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
             const CHECK_INTERVAL_MS = 10 * 1000; // Check every 10 seconds
 
