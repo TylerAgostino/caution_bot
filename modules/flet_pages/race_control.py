@@ -3969,14 +3969,26 @@ class RaceControlApp:
             all_sessions = [*self.f1_elim_sessions, self.f1_final_session]
             advancing_cars_list = [s["advancing_cars"] for s in all_sessions]
 
-            driver_at_risk_idx = None
+            driver_at_risk_car = None
             if subsession_name and subsession_name.startswith("Q"):
                 try:
                     subsession_index = int(subsession_name.split("Q")[1]) - 1
                     if 0 <= subsession_index < len(advancing_cars_list):
                         driver_at_risk = int(advancing_cars_list[subsession_index])
-                        if 0 < driver_at_risk <= len(leaderboard):
-                            driver_at_risk_idx = driver_at_risk - 1
+                        current_session_col = f"Q{subsession_index + 1}"
+                        if (
+                            0 < driver_at_risk <= len(leaderboard)
+                            and current_session_col in leaderboard.columns
+                        ):
+                            current_session_order = leaderboard.sort_values(
+                                by=current_session_col,
+                                ascending=True,
+                                na_position="last",
+                                kind="mergesort",
+                            ).index
+                            driver_at_risk_car = current_session_order[
+                                driver_at_risk - 1
+                            ]
                 except:
                     pass
 
@@ -4146,7 +4158,7 @@ class RaceControlApp:
 
                 # Orange highlight for driver at risk
                 row_bgcolor = None
-                if driver_at_risk_idx is not None and idx == driver_at_risk_idx:
+                if driver_at_risk_car is not None and car_num == driver_at_risk_car:
                     row_bgcolor = ft.Colors.with_opacity(0.3, ft.Colors.ORANGE)
 
                 # Grey highlight for waiting/eliminated drivers

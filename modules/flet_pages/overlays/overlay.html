@@ -923,29 +923,18 @@
                 }
                 towerPrevPositions = currPos;
 
-                // Build HTML.
-                const active = drivers.filter(
-                    (d) => d.status !== "knocked_out",
-                );
-                const knockedOut = drivers.filter(
-                    (d) => d.status === "knocked_out",
-                );
+                // Preserve the producer's overall qualifying order and positions.
                 const parts = [];
-                active.forEach((d) =>
+                drivers.forEach((d) => {
+                    const knockedOut = d.status === "knocked_out";
                     parts.push(
                         makeTowerRow(
                             d,
-                            posChanges.get(d.car_num) || 0,
-                            checkered_flag,
+                            knockedOut ? 0 : posChanges.get(d.car_num) || 0,
+                            knockedOut ? false : checkered_flag,
                         ),
-                    ),
-                );
-                if (knockedOut.length) {
-                    parts.push('<div class="group-divider"></div>');
-                    knockedOut.forEach((d) =>
-                        parts.push(makeTowerRow(d, 0, false)),
                     );
-                }
+                });
                 towerListEl.innerHTML = parts.join("");
 
                 // Apply flash animations.
@@ -1136,30 +1125,12 @@
                         );
                     });
                 } else {
-                    const active = drivers.filter(
-                        (d) => d.status !== "knocked_out",
-                    );
-                    const knockedOut = drivers.filter(
-                        (d) => d.status === "knocked_out",
-                    );
-                    active.forEach((d) =>
+                    // Keep the same order as the timing tower and final log.
+                    drivers.forEach((d) =>
                         parts.push(
-                            makeStandingsRow(
-                                d,
-                                sessions,
-                                activeQ,
-                                checkered_flag,
-                            ),
+                            makeStandingsRow(d, sessions, activeQ, checkered_flag),
                         ),
                     );
-                    if (knockedOut.length) {
-                        parts.push('<div class="group-divider"></div>');
-                        knockedOut.forEach((d) =>
-                            parts.push(
-                                makeStandingsRow(d, sessions, activeQ, false),
-                            ),
-                        );
-                    }
                 }
                 boardListEl.innerHTML = parts.join("");
             }

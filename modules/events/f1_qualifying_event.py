@@ -73,6 +73,21 @@ class F1QualifyingEvent(BaseEvent):
         # copies a partially-built DataFrame.
         self.leaderboard_lock = threading.Lock()
 
+    def _session_columns(self):
+        return [f"Q{n + 1}" for n in range(len(self.session_minutes))]
+
+    def _sort_leaderboard(self, df):
+        """Sort by the latest session first, then progressively older sessions."""
+        for session in self._session_columns():
+            if session in df.columns:
+                df = df.sort_values(
+                    by=session,
+                    ascending=True,
+                    na_position="last",
+                    kind="mergesort",
+                )
+        return df
+
     def event_sequence(self):
         """
         Main event sequence that runs the entire qualifying session.
@@ -115,20 +130,7 @@ class F1QualifyingEvent(BaseEvent):
                 return
 
             # Create a copy to work with
-            results_df = self.leaderboard_df.copy()
-
-            # Apply proper F1 qualifying sort order:
-            # 1. Best Q3 time (positions 1-10)
-            # 2. Best Q2 time (positions 11-15, eliminated in Q2)
-            # 3. Best Q1 time (positions 16+, eliminated in Q1)
-            # This is done by sorting in reverse order: Q1, then Q2, then Q3
-            # (stable sort keeps Q1 order when Q2 is NaN, and Q2 order when Q3 is NaN)
-            sessions = [f"Q{n + 1}" for n in range(len(self.session_minutes))]
-            for session in sessions:
-                if session in results_df.columns:
-                    results_df = results_df.sort_values(
-                        by=session, ascending=True, na_position="last"
-                    )
+            results_df = self._sort_leaderboard(self.leaderboard_df.copy())
 
             # Add position column after sorting
             results_df.insert(0, "Pos", range(1, len(results_df) + 1))
@@ -267,22 +269,8 @@ class F1QualifyingEvent(BaseEvent):
             self.leaderboard_df = self.leaderboard_df[
                 ["Driver"] + [f"Q{n + 1}" for n in range(len(self.session_minutes))]
             ]
-            # Sort the dataframe by lap times.
-            # During active sessions, sort ONLY by the current session.
-            # This matches F1 behavior where only the current session time matters for position.
-            current_session_col = f"Q{session_number}"
-            if current_session_col in self.leaderboard_df.columns:
-                # Sort by current session only, putting NaN values last
-                self.leaderboard_df = self.leaderboard_df.sort_values(
-                    by=[current_session_col], ascending=True, na_position="last"
-                )
-            else:
-                # Fallback to multi-session sort if current session column doesn't exist
-                sessions = [f"Q{n + 1}" for n in range(len(self.session_minutes))]
-                sessions.reverse()
-                self.leaderboard_df = self.leaderboard_df.sort_values(
-                    by=sessions, ascending=True, na_position="last"
-                )
+            # Use the same latest-to-oldest ordering for live boards and final logs.
+            self.leaderboard_df = self._sort_leaderboard(self.leaderboard_df)
 
     def subsession(
         self, length, num_drivers_remain, session_number, subset_of_drivers=None
