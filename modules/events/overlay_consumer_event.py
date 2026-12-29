@@ -511,7 +511,7 @@ class OverlayConsumerEvent(BaseEvent):
             session_advancing = None
             driver_at_risk_idx = None
 
-            current_session_positions = {}
+            current_session_indices = {}
             if is_active_session:
                 try:
                     current_q_num = int(session_name[1:])
@@ -523,8 +523,8 @@ class OverlayConsumerEvent(BaseEvent):
                             na_position="last",
                             kind="mergesort",
                         ).index
-                        current_session_positions = {
-                            car_num: rank + 1
+                        current_session_indices = {
+                            car_num: rank
                             for rank, car_num in enumerate(current_session_order)
                         }
                     session_idx = current_q_num - 1
@@ -585,10 +585,11 @@ class OverlayConsumerEvent(BaseEvent):
 
                 # Determine status.
                 # Display positions follow the overall board; risk follows the active round.
+                # _driver_status expects zero-based position and cutoff indices.
                 status = self._driver_status(
                     car_num=car_num,
                     row=row,
-                    pos=current_session_positions.get(car_num, pos + 1),
+                    pos=current_session_indices.get(car_num, pos),
                     is_active_session=is_active_session,
                     current_q_num=current_q_num,
                     session_advancing=session_advancing,
