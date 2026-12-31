@@ -19,7 +19,7 @@ While the original intention was to automate Cautions for The Beer League, this 
 - **Incident Limit Enforcement** - Give drivers a penalty after X incidents, then every Y until Z incidents. The incidents and penalties are configurable.
 - **Car Contact Limit** - Give drivers a penalty after a certain number of 4x incidents. Also quacks.
 - **Gap to Leader Penalty** - Monitors each car's gap to the race leader. Issues a warning at 75% of the threshold, then a configurable penalty once a car falls beyond the maximum allowed gap. Cars that receive a penalty are considered out of the race and won't be penalized again.
-- **OBS Overlay** - Serves transparent HTML overlays over a local HTTP server for use as OBS browser sources. Overlays update in real time via SSE and include a Race Control message banner and the F1 qualifying timing tower.
+- **OBS Overlay** - Serves transparent HTML overlays over a local HTTP server for use as OBS browser sources. Overlays update in real time via SSE and include the F1 qualifying timing tower and Code 69 pacing views.
 - **Beer Goggles** - A very simple wrapper for exposing all the data provided by the API. Meant to be used for debugging and testing the bot.
 - **F1-style Qualifying** - Uses text chat to organize a knockout-style qualifying. Use this with iRacing's custom grid to simulate an F1 style qualifying session. Configurable number of rounds and number of cars advancing from each round. UI displays a timing board that can be screen-shared in Discord, but position updates are also sent directly to drivers via in-game chat.
 

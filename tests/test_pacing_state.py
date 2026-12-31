@@ -273,9 +273,9 @@ def _bare_overlay_event():
     ev._pacing_snap_meta = {}
     ev.demo_mode = False
     ev._broker_lock = threading.Lock()
-    ev._broker_pending = {"pacing": {}, "f1": None, "rc": None}
-    ev._broker_pending_seq = {"pacing": 0, "f1": 0, "rc": 0}
-    ev._broker_sent_seq = {"pacing": 0, "f1": 0, "rc": 0}
+    ev._broker_pending = {"pacing": {}, "f1": None}
+    ev._broker_pending_seq = {"pacing": 0, "f1": 0}
+    ev._broker_sent_seq = {"pacing": 0, "f1": 0}
     return ev
 
 

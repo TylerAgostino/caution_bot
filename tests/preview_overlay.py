@@ -107,7 +107,6 @@ _SIM_TICK = 0.5  # broadcast interval
 # Shared SSE client queues
 # ---------------------------------------------------------------------------
 
-_rc_clients: list[queue.Queue] = []
 _f1_clients: list[queue.Queue] = []
 _reload_clients: list[queue.Queue] = []
 _clients_lock = threading.Lock()
@@ -128,13 +127,6 @@ def _broadcast_f1(state: dict) -> None:
     payload = json.dumps(state)
     with _clients_lock:
         for q in list(_f1_clients):
-            q.put(payload)
-
-
-def _broadcast_rc(title: str, text: str) -> None:
-    payload = json.dumps({"title": title, "text": text})
-    with _clients_lock:
-        for q in list(_rc_clients):
             q.put(payload)
 
 
@@ -400,11 +392,6 @@ def _run_simulation() -> None:
                         second_reveals[car] = t2
 
             # ── Active session ─────────────────────────────────────────────
-            _broadcast_rc(
-                "Race Control",
-                "Pit Exit OPEN!",
-            )
-
             sess_start = time.monotonic()
             session_finishers: set[str] = set()
 
@@ -443,10 +430,6 @@ def _run_simulation() -> None:
                 _broadcast_f1(state)
 
                 if out_of_time:
-                    _broadcast_rc(
-                        "Race Control",
-                        "Checkered Flag",
-                    )
                     break
 
                 time.sleep(_SIM_TICK)
@@ -618,8 +601,6 @@ class PreviewHandler(BaseHTTPRequestHandler):
         match path:
             case "/health":
                 self._handle_health()
-            case "/sse/rc":
-                self._handle_sse(_rc_clients, initial_payload=None)
             case "/sse/f1":
                 self._handle_sse(
                     _f1_clients,

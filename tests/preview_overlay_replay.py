@@ -20,7 +20,7 @@ Fixture playback loops until Ctrl+C unless ``--once`` is supplied.
 
 Both modes accept ``--broker-url`` and ``--broker-token`` to publish overlay
 updates to the broker.  Scripted mode publishes its F1 and Code 69 streams;
-fixture mode publishes the recorded Code 69 pacing and race-control streams.
+fixture mode publishes the recorded Code 69 pacing stream.
 """
 
 from __future__ import annotations

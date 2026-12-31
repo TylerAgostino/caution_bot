@@ -577,83 +577,6 @@
                 color: var(--dimmed);
             }
 
-            /* ═══════════════════════════════════════════════════════════════════════ */
-            /* RACE CONTROL BANNER                                                     */
-            /* ═══════════════════════════════════════════════════════════════════════ */
-
-            /* ── RC anchor lives in .overlay, not .canvas, so it is viewport-relative.
-               All sizes are driven by --scale so they stay proportional to the
-               uniform canvas scale.  Width uses 50vw so the banner grows
-               horizontally whenever the viewport has extra horizontal space.
-            ─────────────────────────────────────────────────────────────────────── */
-            #rc-anchor {
-                position: absolute;
-                bottom: calc(var(--scale, 1) * 72px);
-                left: 50%;
-                transform: translateX(-50%);
-                width: 50%;
-                max-width: calc(var(--scale, 1) * 1440px);
-                z-index: 10;
-            }
-            .rc-banner {
-                display: flex;
-                align-items: stretch;
-                background: var(--bg);
-                border-radius: calc(var(--scale, 1) * 4px);
-                overflow: hidden;
-                box-shadow: 0 calc(var(--scale, 1) * 6px)
-                    calc(var(--scale, 1) * 28px) rgba(0, 0, 0, 0.75);
-                opacity: 0;
-                transform: translateY(calc(var(--scale, 1) * 40px));
-                transition:
-                    opacity 0.45s ease,
-                    transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-            }
-            .rc-banner.visible {
-                opacity: 1;
-                transform: translateY(0);
-            }
-            .rc-stripe {
-                width: calc(var(--scale, 1) * 6px);
-                background: var(--accent);
-                flex-shrink: 0;
-            }
-            .rc-body {
-                padding: calc(var(--scale, 1) * 9px)
-                    calc(var(--scale, 1) * 18px) calc(var(--scale, 1) * 11px);
-                flex: 1;
-                min-width: 0;
-            }
-            .rc-label {
-                font-family: var(--fn-bold);
-                font-size: calc(var(--scale, 1) * 12px);
-                color: var(--accent);
-                text-transform: uppercase;
-                letter-spacing: calc(var(--scale, 1) * 2.5px);
-                margin-bottom: calc(var(--scale, 1) * 2px);
-            }
-            .rc-text {
-                font-family: var(--fn-reg);
-                font-size: calc(var(--scale, 1) * 20px);
-                color: var(--text);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-            .rc-icon {
-                display: flex;
-                align-items: center;
-                padding: 0 calc(var(--scale, 1) * 16px);
-                background: var(--accent);
-                color: #000;
-                font-family: var(--fn-black);
-                font-size: calc(var(--scale, 1) * 10px);
-                letter-spacing: calc(var(--scale, 1) * 1px);
-                text-transform: uppercase;
-                writing-mode: vertical-rl;
-                transform: rotate(180deg);
-                flex-shrink: 0;
-            }
             .driver-row.selected-driver,
             .standings-row.selected-driver {
                 outline: calc(var(--scale, 1) * 2px) solid var(--accent);
@@ -706,19 +629,6 @@
                 <div id="standings-list"></div>
             </div>
 
-            <!-- ================================================================== -->
-            <!-- RACE CONTROL BANNER  (viewport-relative, outside .canvas)          -->
-            <!-- ================================================================== -->
-            <div id="rc-anchor">
-                <div class="rc-banner" id="rc-banner">
-                    <div class="rc-stripe"></div>
-                    <div class="rc-body">
-                        <div class="rc-label" id="rc-label">Race Control</div>
-                        <div class="rc-text" id="rc-text"></div>
-                    </div>
-                    <div class="rc-icon">Race Control</div>
-                </div>
-            </div>
         </div>
         <!-- /.overlay -->
         <iframe id="pacing-frame" class="hidden" title="Code 69 pacing"></iframe>
@@ -765,35 +675,6 @@
                     "/pacing?id=" + encodeURIComponent(selectedDriverId);
                 pacingFrame.classList.remove("hidden");
             }
-
-            /* ====================================================================== */
-            /* RACE CONTROL BANNER                                                      */
-            /* ====================================================================== */
-
-            const banner = document.getElementById("rc-banner");
-            const labelEl = document.getElementById("rc-label");
-            const textEl = document.getElementById("rc-text");
-            let hideTimer = null;
-
-            function showMessage(title, text, displayMs = 20000) {
-                if (hideTimer) clearTimeout(hideTimer);
-                labelEl.textContent = title || "Race Control";
-                textEl.textContent = text || "";
-                banner.classList.remove("visible");
-                void banner.offsetWidth;
-                banner.classList.add("visible");
-                hideTimer = setTimeout(
-                    () => banner.classList.remove("visible"),
-                    displayMs,
-                );
-            }
-
-            const rcSrc = new EventSource("/sse/rc");
-            rcSrc.onmessage = (e) => {
-                try {
-                    showMessage(...Object.values(JSON.parse(e.data)));
-                } catch (_) {}
-            };
 
             /* ====================================================================== */
             /* SHARED HELPERS                                                           */

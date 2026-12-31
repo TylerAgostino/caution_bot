@@ -5,7 +5,7 @@
 version: '3.8'
 
 services:
-  # Overlay broker - always-on origin for F1, race-control, and Code 69 overlays.
+  # Overlay broker - always-on origin for F1 and Code 69 overlays.
   # Routes: /, /overlay, /f1, /pacing, with SSE replay and POST ingest.
   # Blank while the bot is not pushing. Pinned to a commit SHA for immutable
   # deploys; main alone publishes the latest tag.

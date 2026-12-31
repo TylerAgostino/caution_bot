@@ -2,8 +2,8 @@
 /**
  * Always-on overlay broker.
  *
- * Serves the broadcast/consolidated overlay, the F1-only route, and the
- * driver Code 69 pacing page. The local bot is behind race control's NAT, so
+ * Serves the F1 timing/standings overlay and the driver Code 69 pacing page.
+ * The local bot is behind the host's NAT, so
  * it dials out to /ingest/*; the broker replays current state to every viewer
  * and keeps each SSE socket open indefinitely.
  *
@@ -61,7 +61,6 @@ const FONTS_DIR_CANDIDATES = [
 const streamState = {
     pacing: { latest: {}, lastIngest: 0, viewers: new Set(), live: false },
     f1: { latest: null, lastIngest: 0, viewers: new Set(), live: false },
-    rc: { latest: null, lastIngest: 0, viewers: new Set(), live: false },
 };
 
 function isLive(name) {
@@ -233,9 +232,6 @@ const server = http.createServer((req, res) => {
         if (url.pathname === '/sse/f1') {
             return openSse(res, 'f1');
         }
-        if (url.pathname === '/sse/rc') {
-            return openSse(res, 'rc');
-        }
         if (url.pathname === '/health') {
             const viewerCount = (name) => streamState[name].viewers.size;
             const age = (name) =>
@@ -251,12 +247,10 @@ const server = http.createServer((req, res) => {
                     viewers: {
                         pacing: viewerCount('pacing'),
                         f1: viewerCount('f1'),
-                        rc: viewerCount('rc'),
                     },
                     lastIngestAgoMs: {
                         pacing: age('pacing'),
                         f1: age('f1'),
-                        rc: age('rc'),
                     },
                 })
             );
@@ -269,10 +263,6 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && url.pathname === '/ingest/f1') {
         return ingest(req, res, 'f1');
     }
-    if (req.method === 'POST' && url.pathname === '/ingest/rc') {
-        return ingest(req, res, 'rc');
-    }
-
     send(res, 404, 'text/plain', 'not found');
 });
 

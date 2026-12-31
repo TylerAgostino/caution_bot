@@ -82,19 +82,16 @@ def test_push_to_broker_without_events_sends_empty_snapshot(captured):
     assert captured[0]["body"] == {}
 
 
-def test_broker_push_publishes_f1_and_race_control(captured):
+def test_broker_push_publishes_f1(captured):
     ev = _event(broker_url="https://example.com", broker_token="t")
 
     ev.push_f1_state({"session_name": "Q1", "drivers": [{"car_num": "27"}]})
-    ev.push_rc_message("PULL THROUGH", "Car 8 pit lane")
     ev._broker_push_once()
 
     assert [(call["url"], call["token"]) for call in captured] == [
         ("https://example.com/ingest/f1", "t"),
-        ("https://example.com/ingest/rc", "t"),
     ]
     assert captured[0]["body"]["session_name"] == "Q1"
-    assert captured[1]["body"] == {"title": "PULL THROUGH", "text": "Car 8 pit lane"}
 
 
 def test_broker_push_sends_only_dirty_streams(captured):
