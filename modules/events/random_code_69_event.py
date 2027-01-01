@@ -6,6 +6,11 @@ from modules.pacing_state import build_pacing_state
 
 
 
+def _active_popup_idxs(popups: dict[int, float], now: float) -> set[int]:
+    """Return drivers whose temporary overlay popup is still within its deadline."""
+    return {idx for idx, until in popups.items() if now < until}
+
+
 class RestartOrderManager:
     def __init__(self, sdk, preset_order=None):
         """
@@ -471,11 +476,7 @@ class RandomTimedCode69Event(RandomTimedEvent):
                 self._publish_pacing_state(
                     "incoming",
                     running_order=this_step,
-                    race_lap_idxs={
-                        idx
-                        for idx, until in race_lap_popups.items()
-                        if now < until
-                    },
+                    race_lap_idxs=_active_popup_idxs(race_lap_popups, now),
                 )
             if any([car["LapCompleted"] > lead_lap for car in this_step]):
                 break
@@ -510,6 +511,8 @@ class RandomTimedCode69Event(RandomTimedEvent):
         # the leader's slowdown is still active) would see the leader absent from the
         # pacing order and incorrectly receive a catch-up or wave-around designation.
         pending_slowdown_cars: dict[int, int] = {}
+        # carIdx -> monotonic deadline for the driver's temporary catch-field popup.
+        catch_field_popups: dict[int, float] = {}
 
         while not self.restart_ready.is_set():
             this_step = self.get_current_running_order()
@@ -709,6 +712,9 @@ class RandomTimedCode69Event(RandomTimedEvent):
                             f"Class Leader in pits: {class_leader_in_pits}"
                         )
 
+                    is_new_to_pacing_order = car["CarIdx"] not in [
+                        c["CarIdx"] for c in restart_order_generator.order
+                    ]
                     restart_order_generator.add_car_to_order(
                         car["CarIdx"],
                         wave_around=gets_wave_around,
@@ -725,6 +731,8 @@ class RandomTimedCode69Event(RandomTimedEvent):
                         len(restart_order_generator.order) > 1
                         and not self.sdk["CarIdxOnPitRoad"][car["CarIdx"]]
                     ):
+                        if is_new_to_pacing_order:
+                            catch_field_popups[car["CarIdx"]] = time.monotonic() + 10.0
                         self._chat(
                             f"/{car['CarNumber']} Catch the field and look for further instructions"
                         )
@@ -785,6 +793,9 @@ class RandomTimedCode69Event(RandomTimedEvent):
                     else None
                 ),
                 speed_limit_kph=self.pacing_speed_km(),
+                catch_field_idxs=_active_popup_idxs(
+                    catch_field_popups, time.monotonic()
+                ),
             )
             self.sleep(0.1)
 

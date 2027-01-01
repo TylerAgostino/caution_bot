@@ -54,6 +54,7 @@ def build_pacing_state(
     running_order=None,
     field_order=None,
     race_lap_idxs=None,
+    catch_field_idxs=None,
     leader_kph: float | None = None,
     speed_limit_kph: float | None = None,
     start_zone: float | None = None,
@@ -72,8 +73,9 @@ def build_pacing_state(
     lane_orders / lane_names:
         Lane managers and names during the multi-lane formation stage.
     running_order:
-        BaseEvent.get_current_running_order() list, used to show the
-        still-racing popup to cars that have not joined the pacing order.
+        BaseEvent.get_current_running_order() list, used for the incoming
+        race-one-more-lap popup. Cars not yet in the pacing order are otherwise
+        omitted from the snapshot.
     field_order:
         Full-field order manager (pre-lane-split).  When given, each car's
         ``position`` is its overall field rank rather than its position
@@ -83,6 +85,9 @@ def build_pacing_state(
         before the code 69 begins (end-of-lap safety margin).  During the
         "incoming" phase only these cars see the popup; the phase beginning
         itself shows nothing.
+    catch_field_idxs:
+        CarIdx set of cars that have just joined the pacing order. Only these
+        drivers see the temporary "CATCH THE FIELD" popup.
     leader_kph:
         Smoothed current speed of the overall pacing leader.
     start_zone / zone_start:
@@ -154,6 +159,12 @@ def build_pacing_state(
                 car_ahead,
                 is_overall_leader,
             )
+            if rec["CarIdx"] in (catch_field_idxs or ()):
+                action = {
+                    "kind": "join",
+                    "text": "CATCH THE FIELD",
+                    "detail": "Follow the field and look for further instructions",
+                }
 
             payload = {
                 "active": True,
@@ -212,11 +223,8 @@ def build_pacing_state(
                     continue
                 action = {"kind": "race_lap", "text": "RACE 1 MORE LAP"}
                 detail = "Code 69 begins next lap"
-            elif phase == "green":
-                continue
             else:
-                action = {"kind": "join", "text": "JOIN THE FIELD"}
-                detail = "Cross the line and follow instructions"
+                continue
             emit(
                 car["CarIdx"],
                 car["CarNumber"],

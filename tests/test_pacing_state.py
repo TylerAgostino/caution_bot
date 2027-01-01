@@ -107,15 +107,40 @@ def test_forming_leader_gets_speed_and_followers_get_actions():
     assert "LET #8 BY" in state["4"]["action"]["text"]
 
 
-def test_forming_join_popup_for_late_car():
+def test_forming_does_not_show_join_for_cars_outside_field():
     cars = [make_car(1, "27", 1.0), make_car(2, "8", 0.95)]
     mgr = make_manager(cars)
     state = build_pacing_state(
         "forming", SDK, order=mgr, running_order=RUNNING, speed_limit_kph=69
     )
-    # Car 4 has not crossed yet.
-    assert state["4"]["action"]["kind"] == "join"
-    assert state["4"]["position"] is None
+    # Car 4 has not crossed yet and must not receive another driver's prompt.
+    assert "4" not in state
+    assert "333" not in state
+
+
+def test_forming_catch_popup_only_for_recently_added_driver():
+    cars = [make_car(1, "27", 1.0), make_car(2, "8", 0.95)]
+    mgr = make_manager(cars)
+    state = build_pacing_state(
+        "forming",
+        SDK,
+        order=mgr,
+        running_order=RUNNING,
+        speed_limit_kph=69,
+        catch_field_idxs={2},
+    )
+    assert state["8"]["action"]["kind"] == "join"
+    assert state["8"]["action"]["text"] == "CATCH THE FIELD"
+    assert state["27"]["action"]["kind"] == "pace"
+    assert "4" not in state
+
+
+def test_temporary_popup_deadline_expires():
+    from modules.events.random_code_69_event import _active_popup_idxs
+
+    popups = {2: 10.0}
+    assert _active_popup_idxs(popups, 9.99) == {2}
+    assert _active_popup_idxs(popups, 10.0) == set()
 
 
 def test_wave_around_action():
